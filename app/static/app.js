@@ -4,12 +4,14 @@
 const FARBEN = { ok: "#2b8a3e", unsicher: "#f08c00", kein_match: "#e03131", manuell: "#1c7ed6", offen: "#868e96" };
 const STATUS_TEXT = { ok: "ok", unsicher: "unsicher", kein_match: "kein Match", manuell: "manuell", offen: "offen" };
 const BN_MINZOOM = 13;
+const BN_FARBE = "#22b8cf", BN_HOVER = "#0b7285", KAND_FARBE = "#fab005";
+const bnFarbe = (h) => ["case", ["boolean", ["feature-state", "hover"], false], BN_HOVER, h];
 
 const $ = (id) => document.getElementById(id);
 const S = {
   status: null, projekt: null, liste: [], filterStatus: new Set(["ok", "unsicher", "kein_match", "manuell", "offen"]),
   sel: null, objekt: null, edit: false, arbeit: new Map(), letzteKante: null,
-  bnFeatures: new Map(), bnAbort: null, poll: null,
+  bnFeatures: new Map(), kandFeatures: new Map(), bnAbort: null, poll: null, fachFC: null, probFC: null,
 };
 
 // ------------------------------------------------------------------ Helfer
@@ -45,6 +47,7 @@ const map = new maplibregl.Map({
         attribution: "© swisstopo" },
     },
     layers: [
+      { id: "hintergrund", type: "background", paint: { "background-color": "#ffffff" } },
       { id: "grau", type: "raster", source: "grau", paint: { "raster-opacity": 0.55 } },
       { id: "luftbild", type: "raster", source: "luftbild", layout: { visibility: "none" } },
     ],
@@ -57,24 +60,36 @@ map.on("load", () => {
   map.addSource("bn", { type: "geojson", data: leerFC() });
   map.addSource("fach", { type: "geojson", data: leerFC(), promoteId: "fid" });
   map.addSource("kanten", { type: "geojson", data: leerFC() });
+  map.addSource("probleme", { type: "geojson", data: leerFC() });
+  map.addSource("kand", { type: "geojson", data: leerFC() });
 
   map.addLayer({ id: "fach-sel", type: "line", source: "fach", filter: ["==", ["get", "fid"], -1],
-    paint: { "line-color": "#ffd43b", "line-width": 14, "line-opacity": 0.6 }, layout: { "line-cap": "round", "line-join": "round" } });
+    paint: { "line-color": "#495057", "line-width": 14, "line-opacity": 0.22 }, layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "kanten", type: "line", source: "kanten",
     paint: { "line-color": "#ae3ec9", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 9], "line-opacity": 0.65 },
     layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "bn", type: "line", source: "bn", minzoom: BN_MINZOOM,
-    paint: { "line-color": ["case", ["boolean", ["feature-state", "hover"], false], "#000", "#495057"],
-      "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 4, 1.4], "line-opacity": 0.9 } });
+    paint: { "line-color": bnFarbe(BN_FARBE),
+      "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 4, 1.6], "line-opacity": 0.9 } });
+  map.addLayer({ id: "kand", type: "line", source: "kand",
+    paint: { "line-color": KAND_FARBE, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "line-dasharray": [1.5, 1] } });
   map.addLayer({ id: "fach", type: "line", source: "fach",
     paint: {
       "line-color": ["match", ["get", "st"], "ok", FARBEN.ok, "unsicher", FARBEN.unsicher, "kein_match", FARBEN.kein_match,
         "manuell", FARBEN.manuell, FARBEN.offen],
-      "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.5, 15, 3.5],
-      "line-opacity": 0.9,
+      // unsichere/rote Objekte nur dünn; die Problemstellen werden separat kräftig gezeichnet
+      "line-width": ["interpolate", ["linear"], ["zoom"],
+        9, ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 1, 1.5],
+        15, ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 2, 3.5]],
+      "line-opacity": ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 0.45, 0.9],
     }, layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "probleme", type: "line", source: "probleme",
+    paint: { "line-color": ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 15, 7], "line-opacity": 0.95 },
+    layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "fach-hit", type: "line", source: "fach", paint: { "line-width": 12, "line-opacity": 0 } });
   map.addLayer({ id: "bn-hit", type: "line", source: "bn", minzoom: BN_MINZOOM, paint: { "line-width": 12, "line-opacity": 0 } });
+  map.addLayer({ id: "kand-hit", type: "line", source: "kand", paint: { "line-width": 12, "line-opacity": 0 } });
   map.addLayer({ id: "bn-arbeit", type: "line", source: "kanten", filter: ["==", ["get", "neu"], true],
     paint: { "line-color": "#2b8a3e", "line-width": 3, "line-dasharray": [2, 1] } });
 
@@ -114,20 +129,22 @@ map.on("mouseleave", "bn-hit", () => {
   if (hoverId !== null) map.setFeatureState({ source: "bn", id: hoverId }, { hover: false });
   hoverId = null; map.getCanvas().style.cursor = "";
 });
+map.on("mouseenter", "kand-hit", () => { map.getCanvas().style.cursor = "pointer"; });
+map.on("mouseleave", "kand-hit", () => { map.getCanvas().style.cursor = ""; });
 map.on("mouseenter", "fach-hit", () => { if (!S.edit) map.getCanvas().style.cursor = "pointer"; });
 map.on("mouseleave", "fach-hit", () => { if (!S.edit) map.getCanvas().style.cursor = ""; });
 
 map.on("click", async (e) => {
   if (S.edit) {
-    const f = map.queryRenderedFeatures(e.point, { layers: ["bn-hit"] })[0];
-    if (f) await kanteUmschalten(f.id, e.originalEvent.shiftKey);
+    const f = map.queryRenderedFeatures(e.point, { layers: ["bn-hit", "kand-hit"] })[0];
+    if (f) await kanteUmschalten(f.properties.i ?? f.id, e.originalEvent.shiftKey);
     return;
   }
   const ff = map.queryRenderedFeatures(e.point, { layers: ["fach-hit"] });
   if (ff.length) { waehle(ff[0].properties.fid, false); return; }
-  const fb = map.queryRenderedFeatures(e.point, { layers: ["bn-hit"] })[0];
+  const fb = map.queryRenderedFeatures(e.point, { layers: ["kand-hit", "bn-hit"] })[0];
   if (fb) {
-    const k = await api(`/api/basisnetz/${fb.id}`);
+    const k = await api(`/api/basisnetz/${fb.properties.i ?? fb.id}`);
     new maplibregl.Popup().setLngLat(e.lngLat).setHTML(kantePopup(k)).addTo(map);
   }
 });
@@ -139,9 +156,10 @@ function kantePopup(k) {
 }
 
 document.querySelectorAll("input[name=bg]").forEach((r) => r.addEventListener("change", () => {
-  const lb = document.querySelector("input[name=bg]:checked").value === "luftbild";
-  map.setLayoutProperty("luftbild", "visibility", lb ? "visible" : "none");
-  map.setLayoutProperty("grau", "visibility", lb ? "none" : "visible");
+  const v = document.querySelector("input[name=bg]:checked").value;
+  map.setLayoutProperty("luftbild", "visibility", v === "luftbild" ? "visible" : "none");
+  map.setLayoutProperty("grau", "visibility", v === "grau" ? "visible" : "none");
+  localStorage.setItem("vnch_bg", v);
 }));
 $("chkBn").addEventListener("change", () => {
   const v = $("chkBn").checked ? "visible" : "none";
@@ -149,11 +167,14 @@ $("chkBn").addEventListener("change", () => {
   ladeBasisnetz();
 });
 $("chkFach").addEventListener("change", () => {
-  map.setLayoutProperty("fach", "visibility", $("chkFach").checked ? "visible" : "none");
+  const v = $("chkFach").checked ? "visible" : "none";
+  map.setLayoutProperty("fach", "visibility", v); map.setLayoutProperty("probleme", "visibility", v);
 });
 
 // ------------------------------------------------------------------ Start
 async function init() {
+  const bg = localStorage.getItem("vnch_bg");
+  if (bg) { const r = document.querySelector(`input[name=bg][value=${bg}]`); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); } }
   S.status = await api("/api/status");
   zeigeBnStatus();
   if (!S.status.bereit) {
@@ -188,7 +209,9 @@ async function oeffneProjekt(pid) {
   S.sel = null; S.objekt = null;
   $("objektPanel").classList.add("hidden");
   map.getSource("kanten")?.setData(leerFC());
+  map.getSource("kand")?.setData(leerFC());
   if (!pid) {
+    map.getSource("probleme").setData(leerFC());
     S.projekt = null; ["projektPanel", "listePanel"].forEach((x) => $(x).classList.add("hidden"));
     $("leer").classList.remove("hidden"); map.getSource("fach").setData(leerFC()); return;
   }
@@ -224,7 +247,7 @@ function zeigeProjekt() {
 
 function setzeKartenFilter() {
   const f = ["in", ["get", "st"], ["literal", [...S.filterStatus]]];
-  map.setFilter("fach", f); map.setFilter("fach-hit", f);
+  map.setFilter("fach", f); map.setFilter("fach-hit", f); map.setFilter("probleme", f);
 }
 
 function starteJobPoll() {
@@ -245,6 +268,8 @@ async function ladeFachnetz(zoomen) {
   const fc = await api(`/api/projekte/${S.projekt.id}/fachnetz`);
   S.fachFC = fc;
   map.getSource("fach").setData(fc);
+  S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
+  map.getSource("probleme").setData(S.probFC);
   setzeKartenFilter();
   if (zoomen && fc.features.length) {
     const b = new maplibregl.LngLatBounds();
@@ -299,7 +324,11 @@ async function waehle(fid, zoomen) {
   map.setFilter("fach-sel", ["==", ["get", "fid"], fid]);
   S.objekt = await api(`/api/projekte/${S.projekt.id}/objekte/${fid}`);
   zeigeObjekt();
-  if (zoomen) {
+  const ersteStelle = (S.objekt.probleme || []).find((p) => p.bbox);
+  if (zoomen && ersteStelle) {
+    const [x0, y0, x1, y1] = ersteStelle.bbox;
+    map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 18, duration: 400 });
+  } else if (zoomen) {
     const [x0, y0, x1, y1] = S.objekt.bbox;
     map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 17, duration: 400 });
   }
@@ -316,6 +345,16 @@ function zeigeObjekt() {
   $("oGruende").innerHTML = (r.gruende || []).map((g) => `<li>${esc(g)}</li>`).join("") +
     (r.manuell && o.auto_status ? `<li style="color:#495057">Auto-Match war: ${STATUS_TEXT[o.auto_status]}</li>` : "") +
     (r.bemerkung ? `<li style="color:#495057">Bemerkung: ${esc(r.bemerkung)}</li>` : "");
+  $("oProbleme").innerHTML = (o.probleme || []).map((p, i) =>
+    `<div class="p ${r.status === "kein_match" ? "kein_match" : ""}" data-i="${i}" title="Klick: zur Stelle zoomen">
+      <span>${i + 1}. ${esc(p.text)}</span><span class="k">${p.kand.length ? p.kand.length + " Kand." : ""}</span></div>`).join("");
+  $("oProbleme").querySelectorAll(".p").forEach((el) => el.addEventListener("click", () => {
+    const p = o.probleme[+el.dataset.i];
+    if (p.bbox) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 80, maxZoom: 18, duration: 400 });
+  }));
+  S.kandFeatures.clear();
+  for (const f of (o.kandidaten_geojson?.features || [])) S.kandFeatures.set(f.id, f);
+  zeigeKandidaten();
   $("oKennzahlen").innerHTML = [
     ["Abdeckung", r.abdeckung != null ? Math.round(100 * r.abdeckung) + " %" : "–"],
     ["mittl. Abstand", r.mittl_abstand != null ? r.mittl_abstand + " m" : "–"],
@@ -351,6 +390,12 @@ function zeigeKantenliste(ks, editierbar = false) {
   });
 }
 
+function zeigeKandidaten() {
+  // Kandidaten, die im Bearbeitungsmodus schon zugewiesen sind, nicht doppelt zeigen
+  const fs = [...S.kandFeatures.values()].filter((f) => !(S.edit && S.arbeit.has(f.id)));
+  map.getSource("kand").setData({ type: "FeatureCollection", features: fs });
+}
+
 // ------------------------------------------------------------------ Bearbeiten
 function editStarten() {
   if (!S.objekt) return;
@@ -365,8 +410,7 @@ function editStarten() {
   $("oBemerkung").value = S.objekt.ergebnis.bemerkung || "";
   if (map.getZoom() < BN_MINZOOM) map.easeTo({ zoom: BN_MINZOOM + 1 });
   $("zoomHinweis").classList.toggle("hidden", map.getZoom() >= BN_MINZOOM);
-  map.setPaintProperty("bn", "line-color", ["case", ["boolean", ["feature-state", "hover"], false], "#000", "#343a40"]);
-  map.setPaintProperty("bn", "line-width", ["case", ["boolean", ["feature-state", "hover"], false], 5, 2]);
+  map.setPaintProperty("bn", "line-width", ["case", ["boolean", ["feature-state", "hover"], false], 5, 2.2]);
   arbeitZeigen();
 }
 function editBeenden() {
@@ -374,14 +418,14 @@ function editBeenden() {
   $("editModus").classList.add("hidden"); $("editLeiste").classList.remove("hidden");
   $("zoomHinweis").classList.add("hidden");
   if (map.getLayer("bn")) {
-    map.setPaintProperty("bn", "line-color", ["case", ["boolean", ["feature-state", "hover"], false], "#000", "#495057"]);
-    map.setPaintProperty("bn", "line-width", ["case", ["boolean", ["feature-state", "hover"], false], 4, 1.4]);
+    map.setPaintProperty("bn", "line-width", ["case", ["boolean", ["feature-state", "hover"], false], 4, 1.6]);
   }
 }
 function arbeitZeigen() {
   const feats = [...S.arbeit.values()].map((k) => ({ ...k.f, properties: { ...k.f.properties, neu: !!k.neu } }));
   map.getSource("kanten").setData({ type: "FeatureCollection", features: feats });
   zeigeKantenliste([...S.arbeit.values()], true);
+  zeigeKandidaten();
 }
 async function kanteUmschalten(e, pfad) {
   if (S.arbeit.has(e) && !pfad) {
@@ -395,7 +439,7 @@ async function kanteUmschalten(e, pfad) {
       toast(`${fc.features.length} Kanten auf dem Weg hinzugefügt`);
     } catch (err) { toast(err.message, 4000); return; }
   } else {
-    const f = S.bnFeatures.get(e);
+    const f = S.bnFeatures.get(e) || S.kandFeatures.get(e);
     if (!f) return;
     S.arbeit.set(e, { e, f0: 0, f1: 1, f, oa: f.properties.oa, n: f.properties.n, neu: true });
   }
@@ -419,6 +463,13 @@ async function nachAenderung(r, meldung) {
   if (S.fachFC) {
     const f = S.fachFC.features.find((x) => x.properties.fid === r.fid);
     if (f) { f.properties.st = r.ergebnis.anzeige_status; map.getSource("fach").setData(S.fachFC); }
+  }
+  if (r.ergebnis.manuell && S.probFC) {
+    S.probFC.features = S.probFC.features.filter((x) => x.properties.fid !== r.fid);
+    map.getSource("probleme").setData(S.probFC);
+  } else {
+    S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
+    map.getSource("probleme").setData(S.probFC);
   }
   toast(meldung);
   if ($("chkWeiter").checked && meldung === "Gespeichert") naechstes();

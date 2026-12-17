@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import shapely
+import shapely.ops
 
 STEP = 3.0  # m Abtastabstand auf den Basisnetz-Kanten
 DIR_D = 2.0  # m Fenster für Richtungsbestimmung
@@ -267,6 +268,7 @@ class Matcher:
         for ti, e, r in kands:
             pro_teil.setdefault(ti, []).append((e, r))
         gewaehlt = []  # dicts
+        parallele = []
         mehrdeutig = 0
         alle_kand = {}
         for ti, liste in pro_teil.items():
@@ -295,13 +297,124 @@ class Matcher:
                     best = max((qq for (x, y), qq in zip(akz_iv, akz_q) if min(b, y) > max(a, x)), default=0)
                     if q >= 0.85 * best and r["anteil"] >= 0.8:
                         mehrdeutig += 1
+                        sieger = [g["e"] for g in gewaehlt if g["teil"] == ti and min(b, g["s1"]) > max(a, g["s0"])]
+                        parallele.append(dict(a=a, b=b, kand=[e] + sieger[:3]))
                     continue
                 akz_iv.append((a, b)); akz_q.append(q)
                 gewaehlt.append(dict(e=e, teil=ti, q=round(q, 3), f0=round(r["f0"], 4), f1=round(r["f1"], 4),
                                      s0=a, s1=b, md=r["md"], konfl=konfl))
         # kurze Verbindungskanten ergänzen (Kreuzungen)
         gewaehlt = self._verbinder_ergaenzen(gewaehlt, alle_kand, geom)
-        return self.bewerte(geom, teile_geom_len(geom), gewaehlt, mehrdeutig, auto=True)
+        res = self.bewerte(geom, teile_geom_len(geom), gewaehlt, mehrdeutig, auto=True)
+        if res["status"] != "ok":
+            res["probleme"] = self.problemstellen(geom, gewaehlt, parallele, alle_kand)
+        return res
+
+    # --------------------------------------------------------------
+    def problemstellen(self, geom, gewaehlt, parallele, alle_kand, min_len=10.0, max_kand=25):
+        """Lokalisiert die unsicheren Stellen entlang der Fachnetz-Linie.
+
+        Rückgabe: Liste {a, b (m entlang Linie), typ, text, kand: [Kantenindizes]}.
+        """
+        bn = self.bn
+        tol = self.p.toleranz
+        teile = _teile(geom)
+        if not teile:
+            return []
+        laengen = [t.length for t in teile]
+        offs = np.concatenate([[0.0], np.cumsum(laengen)[:-1]])
+        sel = {g["e"] for g in gewaehlt}
+        frei = [e for e in alle_kand if e not in sel and self.gewicht[e] > 0]
+        probleme = []
+
+        def kandidaten_bei(a, b, ausser=()):
+            if not frei:
+                return []
+            sub = abschnitt(teile, offs, a, b)
+            if sub is None:
+                return []
+            d = shapely.distance(bn.geoms[frei], sub)
+            ok = [(float(dd), e) for dd, e in zip(d, frei) if dd <= tol and e not in ausser]
+            return [e for _, e in sorted(ok)[:max_kand]]
+
+        # 1) nicht abgedeckte Abschnitte (geometrisch, inkl. Verbinderkanten)
+        union = shapely.union_all(bn.geoms[list(sel)]) if sel else None
+        for t, o in zip(teile, offs):
+            n = max(2, int(math.ceil(t.length / STEP)) + 1)
+            ss = np.linspace(0, t.length, n)
+            if union is None:
+                frei_mask = np.ones(n, bool)
+            else:
+                pts = shapely.line_interpolate_point(t, ss)
+                frei_mask = shapely.distance(pts, union) > tol
+            # Läufe finden
+            i = 0
+            while i < n:
+                if not frei_mask[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < n and frei_mask[j + 1]:
+                    j += 1
+                a, b = ss[max(0, i - 1)], ss[min(n - 1, j + 1)]
+                if b - a >= min_len:
+                    probleme.append(dict(a=o + a, b=o + b, typ="nicht_abgedeckt",
+                                         text=f"{b - a:.0f} m ohne passendes Basisnetz-Segment"))
+                i = j + 1
+        for p in probleme:
+            p["kand"] = kandidaten_bei(p["a"], p["b"])
+        # 1b) topologische Lücken (Kantenzug nicht verbunden), wo geometrisch alles abgedeckt ist
+        if len(sel) > 1:
+            parent = {}
+
+            def find(x):
+                while parent.setdefault(x, x) != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+            for e in sel:
+                parent[find(bn.fn[e])] = find(bn.tn[e])
+            komp = {}
+            for e in sel:
+                komp.setdefault(find(bn.fn[e]), []).append(e)
+            if len(komp) > 1:
+                ks = [shapely.union_all(bn.geoms[v]) for v in komp.values()]
+                gesehen = set()
+                for i, ki in enumerate(ks):
+                    rest = [kj for j, kj in enumerate(ks) if j != i]
+                    nah = min(rest, key=lambda kj: ki.distance(kj))
+                    p1, p2 = shapely.ops.nearest_points(ki, nah)
+                    mitte = shapely.Point((p1.x + p2.x) / 2, (p1.y + p2.y) / 2)
+                    pos = _position(teile, offs, mitte)
+                    schluessel = round(pos / 20)
+                    if schluessel in gesehen or any(p["a"] - 5 <= pos <= p["b"] + 5 for p in probleme):
+                        continue
+                    gesehen.add(schluessel)
+                    probleme.append(dict(a=pos - 15, b=pos + 15, typ="luecke",
+                                         text=f"Kantenzug unterbrochen ({p1.distance(p2):.0f} m)",
+                                         kand=kandidaten_bei(pos - 15, pos + 15)))
+        # 2) parallele Kandidaten
+        for p in parallele:
+            probleme.append(dict(a=p["a"], b=p["b"], typ="parallel", kand=p["kand"],
+                                 text=f"{len(p['kand'])} parallele Segmente, Auswahl unsicher"))
+        # 3) Attributkonflikt / grosser Abstand je gewählter Kante
+        for g in gewaehlt:
+            if g.get("teil", 0) < 0 or g["s1"] - g["s0"] <= 0:
+                continue
+            if g.get("konfl"):
+                probleme.append(dict(a=g["s0"], b=g["s1"], typ="attribut", kand=[g["e"]] + kandidaten_bei(g["s0"], g["s1"])[:5],
+                                     text="Attribut weicht ab: " + ", ".join(g["konfl"])))
+            elif g["md"] > 0.6 * tol:
+                probleme.append(dict(a=g["s0"], b=g["s1"], typ="abstand", kand=[g["e"]] + kandidaten_bei(g["s0"], g["s1"])[:5],
+                                     text=f"Segment im Mittel {g['md']:.1f} m entfernt"))
+        if not probleme:  # z.B. sehr kurze Objekte: ganzes Objekt markieren
+            L = float(sum(laengen))
+            probleme.append(dict(a=0.0, b=L, typ="gesamt", text="ganzes Objekt prüfen", kand=kandidaten_bei(0.0, L)))
+        for p in probleme:
+            p["a"] = round(float(p["a"]), 1)
+            p["b"] = round(float(p["b"]), 1)
+            p["kand"] = [int(e) for e in dict.fromkeys(p["kand"])]
+        return probleme
 
     def _verbinder_ergaenzen(self, gewaehlt, alle_kand, geom):
         """Lücken im gewählten Kantenzug über kurze Netzpfade schliessen.
@@ -472,6 +585,28 @@ def _teile(g):
         m = shapely.line_merge(g)
         return list(m.geoms) if m.geom_type == "MultiLineString" else [m]
     return [g] if g.geom_type == "LineString" else []
+
+
+def _position(teile, offs, punkt):
+    """Position (m) eines Punktes entlang der zusammengesetzten Linie."""
+    k = int(np.argmin([t.distance(punkt) for t in teile]))
+    return float(offs[k] + teile[k].project(punkt))
+
+
+def abschnitt(teile, offs, a, b, min_len=20.0):
+    """Teilstück [a, b] (m entlang der zusammengesetzten Linie) als Geometrie."""
+    from shapely.ops import substring
+    if b - a < min_len:
+        m = (a + b) / 2
+        a, b = m - min_len / 2, m + min_len / 2
+    out = []
+    for t, o in zip(teile, offs):
+        lo, hi = max(a, o), min(b, o + t.length)
+        if hi - lo > 0.1:
+            out.append(substring(t, lo - o, hi - o))
+    if not out:
+        return None
+    return out[0] if len(out) == 1 else shapely.MultiLineString([x for x in out if x.geom_type == "LineString"])
 
 
 def teile_geom_len(g):

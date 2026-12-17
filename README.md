@@ -2,10 +2,11 @@
 
 Webapp zum Referenzieren von **Fachnetzen** auf das **Basisnetz** (Verkehrsnetz CH, TNE-Kanten mit TLM-Attributen).
 
-- Karte mit Basisnetz (swisstopo-Hintergrund grau oder Luftbild)
+- Karte mit Basisnetz (Hintergrund: swisstopo grau, Luftbild oder kein Hintergrund)
 - Fachnetz hochladen: GeoJSON, GeoPackage, gezipptes Shapefile oder gezippte File-Geodatabase
 - **Automatisches Matching** über Lage (Abstand und Richtung) und Strassenattribute (TLM `OBJEKTART`, `basetype`, optional Namensvergleich)
-- Farbige Darstellung: **grün** ok · **orange** unsicher · **rot** kein Match · **blau** manuell bestätigt
+- Farbige Darstellung: **grün** ok · **orange** unsichere Stelle · **rot** Stelle ohne Match · **blau** manuell bestätigt.
+  Bei unsicheren Objekten wird nur die **Problemstelle** kräftig gezeichnet (übriger Abschnitt dünn), mögliche **Kandidaten** im Basisnetz erscheinen gelb gestrichelt
 - Manuelle Korrektur: Objekt wählen → *Bearbeiten* → Basisnetz-Kanten anklicken (hinzufügen/entfernen), **Shift+Klick** fügt den kürzesten Weg ein
 - Export als **File-Geodatabase**, **Shapefile**, **GeoJSON** oder GeoPackage (LV95 oder WGS84)
 
@@ -45,7 +46,9 @@ nur die Hintergrundkarte kommt von `wmts.geo.admin.ch`.
      tatsächlich Strassennamen enthält.
 2. **Matching starten.** Fortschrittsbalken abwarten (LV_LOGO ca. 1–2 Min., Strassen ca. 30 s).
 3. **Prüfen:** „Nächstes Problem ▸“ (Taste **N**) springt zum nächsten orangen/roten Objekt.
-   Links stehen die Gründe (z. B. *Abdeckung 72 %*, *1 Lücke im Kantenzug*, *parallele Kandidaten*, *Attribut weicht ab*).
+   Die App zoomt direkt auf die erste **Problemstelle**. Links sind alle Stellen aufgelistet (Klick = hinzoomen):
+   *ohne passendes Basisnetz-Segment*, *Kantenzug unterbrochen*, *parallele Segmente*, *Attribut weicht ab*, *Segment weit entfernt*.
+   Gelb gestrichelt = mögliche Kandidaten an dieser Stelle; im Bearbeitungsmodus per Klick zuweisen.
 4. **Korrigieren:**
    - **Bearbeiten** (Taste **E**) → Basisnetz-Kanten (graue Linien, ab Zoom 13 sichtbar) anklicken.
      Lila = zugewiesen, grün gestrichelt = neu hinzugefügt. Nochmals klicken entfernt die Kante.
@@ -129,7 +132,21 @@ git remote add origin https://github.com/<IHR-LOGIN>/vnch-matching.git
 git push -u origin main
 ```
 
-## E. Einstellungen (optional)
+## E. Auf eine neue Version aktualisieren
+
+Die Python-Umgebung (`.venv`) und Ihre Daten (`daten/`) bleiben erhalten, nur der Ordner `app` wird ersetzt.
+
+1. App beenden (schwarzes Fenster schliessen).
+2. Neue Version holen:
+   - **ZIP:** neues ZIP entpacken und nur den Ordner `app` (sowie `README.md`) in Ihren bestehenden `vnch-matching`-Ordner kopieren, vorhandene Dateien ersetzen.
+   - **GitHub Desktop:** *Fetch origin* → *Pull origin*.
+   - **Git:** `git pull`
+3. `start_windows.bat` starten. Eine Neuinstallation ist nur nötig, wenn sich `requirements.txt` geändert hat
+   (dann einmal `.venv\Scripts\python -m pip install -r requirements.txt`).
+4. Für bestehende Projekte die neuen Auswertungen einmal berechnen: **⋯ → Auto-Matching neu rechnen…**
+   (manuell bestätigte Objekte bleiben erhalten).
+
+## F. Einstellungen (optional)
 
 | Umgebungsvariable | Bedeutung | Standard |
 |---|---|---|
@@ -142,7 +159,7 @@ Wird das Basisnetz durch eine neue Version ersetzt, baut die App den Cache autom
 Bestehende Projekte verweisen über den Kantenindex auf das Basisnetz: nach einem Basisnetz-Wechsel Projekte
 neu anlegen (bzw. „Auto-Matching neu rechnen“).
 
-## F. Projektstruktur
+## G. Projektstruktur
 
 ```
 vnch-matching/

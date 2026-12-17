@@ -126,6 +126,7 @@ class Projekt:
         self.gdf = gpd.read_parquet(ordner / "fachnetz.parquet")
         self.lv95 = self.gdf.to_crs(2056).geometry.values
         self._geojson_cache = None
+        self._probleme_cache = None
 
     @property
     def id(self):
@@ -178,6 +179,7 @@ class Projekt:
                     self.meta["job"] = dict(status="fertig", fortschritt=1.0,
                                             dauer_s=round(time.time() - self.meta["job"]["start"], 1))
                     self._geojson_cache = None
+                    self._probleme_cache = None
                     self.speichern()
             except Exception as ex:
                 import traceback
@@ -204,6 +206,40 @@ class Projekt:
                 self._geojson_cache = '{"type":"FeatureCollection","features":[' + ",".join(feats) + "]}"
             return self._geojson_cache
 
+    def probleme_geojson(self) -> str:
+        """Problemstellen (Teilstücke) aller nicht manuell bearbeiteten unsicheren/roten Objekte."""
+        from .matching import _teile, abschnitt
+        with self.lock:
+            if getattr(self, "_probleme_cache", None) is None:
+                erg = self.meta.get("ergebnisse", {})
+                geoms, props = [], []
+                for k, fid in enumerate(self.gdf["_fid"].values):
+                    r = erg.get(str(int(fid)), {})
+                    st = anzeige_status(r)
+                    if st not in ("unsicher", "kein_match"):
+                        continue
+                    teile = _teile(self.lv95[k])
+                    if not teile:
+                        continue
+                    offs = np.concatenate([[0.0], np.cumsum([t.length for t in teile])[:-1]])
+                    probs = r.get("probleme")
+                    if probs is None:  # ältere Projekte: ganzes Objekt
+                        probs = [dict(a=0, b=sum(t.length for t in teile), typ="gesamt", text="; ".join(r.get("gruende", [])))]
+                    for pi, p in enumerate(probs):
+                        g = abschnitt(teile, offs, p["a"], p["b"])
+                        if g is not None:
+                            geoms.append(g)
+                            props.append(dict(fid=int(fid), st=st, typ=p["typ"], text=p.get("text"), pi=pi))
+                if geoms:
+                    wgs = gpd.GeoSeries(geoms, crs=2056).to_crs(4326).values
+                    gj = shapely.to_geojson(shapely.set_precision(np.asarray(wgs, dtype=object), 1e-7))
+                else:
+                    gj = []
+                feats = ['{"type":"Feature","geometry":%s,"properties":%s}' % (g, json.dumps(p, ensure_ascii=False))
+                         for g, p in zip(gj, props)]
+                self._probleme_cache = '{"type":"FeatureCollection","features":[' + ",".join(feats) + "]}"
+            return self._probleme_cache
+
     def zeile(self, fid: int) -> int:
         idx = np.where(self.gdf["_fid"].values == fid)[0]
         if not len(idx):
@@ -220,7 +256,23 @@ class Projekt:
             info.update(f0=kk["f0"], f1=kk["f1"], q=kk.get("q"), md=kk.get("md"))
             kanten.append(info)
         g = shapely.set_precision(self.gdf.to_crs(4326).geometry.values[k], 1e-7)
-        return dict(fid=fid, attribute=attrs, ergebnis={x: r.get(x) for x in
+        # Problemstellen + mögliche Kandidaten (nur wenn nicht manuell)
+        from .matching import _teile, abschnitt
+        probleme, kand = [], []
+        if not r.get("manuell"):
+            teile = _teile(self.lv95[k])
+            offs = np.concatenate([[0.0], np.cumsum([t.length for t in teile])[:-1]]) if teile else []
+            zugewiesen = {kk["e"] for kk in r.get("kanten", [])}
+            for p in r.get("probleme", []) or []:
+                pg = abschnitt(teile, offs, p["a"], p["b"])
+                bb = None
+                if pg is not None:
+                    bb = list(shapely.bounds(gpd.GeoSeries([pg.buffer(30)], crs=2056).to_crs(4326).values[0]))
+                probleme.append(dict(typ=p["typ"], text=p.get("text"), laenge_m=round(p["b"] - p["a"]), bbox=bb,
+                                     kand=p.get("kand", [])))
+                kand += [e for e in p.get("kand", []) if e not in zugewiesen]
+        kand = list(dict.fromkeys(kand))
+        return dict(probleme=probleme, kandidaten_geojson=kanten_geojson(bn, kand),fid=fid, attribute=attrs, ergebnis={x: r.get(x) for x in
                     ("status", "gruende", "abdeckung", "mittl_abstand", "mehrdeutig", "luecken", "konfidenz",
                      "manuell", "bemerkung")} | {"anzeige_status": anzeige_status(r) if r else "offen"},
                     kanten=kanten, kanten_geojson=kanten_geojson(bn, [kk["e"] for kk in r.get("kanten", [])]),
@@ -239,6 +291,7 @@ class Projekt:
             r["geaendert"] = time.strftime("%Y-%m-%d %H:%M:%S")
             self.meta["ergebnisse"][str(fid)] = r
             self._geojson_cache = None
+            self._probleme_cache = None
             self.speichern()
 
     def auto_wiederherstellen(self, fid: int, bn):
@@ -252,6 +305,7 @@ class Projekt:
             r["manuell"] = False
             self.meta["ergebnisse"][str(fid)] = r
             self._geojson_cache = None
+            self._probleme_cache = None
             self.speichern()
 
 

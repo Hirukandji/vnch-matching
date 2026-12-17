@@ -184,6 +184,11 @@ def fachnetz(pid: str):
     return Response(_pr(pid).fachnetz_geojson(), media_type="application/geo+json")
 
 
+@app.get("/api/projekte/{pid}/probleme")
+def probleme(pid: str):
+    return Response(_pr(pid).probleme_geojson(), media_type="application/geo+json")
+
+
 @app.get("/api/projekte/{pid}/liste")
 def liste(pid: str):
     """Kompakte Liste aller Objekte für Navigation (Status, Konfidenz, Label)."""

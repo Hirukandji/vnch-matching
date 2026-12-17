@@ -59,6 +59,7 @@
     <section id="objektPanel" class="panel hidden">
       <div class="zeile"><h3 id="oTitel"></h3><span id="oBadge" class="badge"></span></div>
       <ul id="oGruende" class="gruende"></ul>
+      <div id="oProbleme" class="probleme"></div>
       <div id="oKennzahlen" class="kennzahlen"></div>
       <div id="editLeiste" class="editleiste">
         <button id="btnEdit" class="primaer" title="Taste E">Bearbeiten</button>
@@ -101,14 +102,17 @@
     <div id="karte"></div>
     <div class="legende">
       <div><span class="strich ok"></span>ok (sicher)</div>
-      <div><span class="strich unsicher"></span>unsicher</div>
-      <div><span class="strich kein_match"></span>kein Match</div>
+      <div><span class="strich unsicher"></span>unsichere Stelle</div>
+      <div><span class="strich kein_match"></span>Stelle ohne Match</div>
+      <div><span class="strich rest"></span>übriger Abschnitt (unsicher/rot)</div>
       <div><span class="strich manuell"></span>manuell bestätigt</div>
       <div><span class="strich kante"></span>zugewiesene TNE-Kante</div>
+      <div><span class="strich kandidat"></span>möglicher Kandidat</div>
       <div><span class="strich bn"></span>Basisnetz (ab Zoom 13)</div>
       <hr>
       <label><input type="radio" name="bg" value="grau" checked> Karte grau</label>
       <label><input type="radio" name="bg" value="luftbild"> Luftbild</label>
+      <label><input type="radio" name="bg" value="leer"> Kein Hintergrund</label>
       <label><input type="checkbox" id="chkBn" checked> Basisnetz</label>
       <label><input type="checkbox" id="chkFach" checked> Fachnetz</label>
     </div>

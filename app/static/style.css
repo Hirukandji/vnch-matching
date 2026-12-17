@@ -1,6 +1,6 @@
 :root {
   --ok: #2b8a3e; --unsicher: #f08c00; --kein_match: #e03131; --manuell: #1c7ed6; --offen: #868e96;
-  --kante: #ae3ec9; --bn: #495057; --rand: #dee2e6; --hg: #f8f9fa;
+  --kante: #ae3ec9; --bn: #22b8cf; --kandidat: #fab005; --rand: #dee2e6; --hg: #f8f9fa;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; color: #212529;
 }
 * { box-sizing: border-box; }
@@ -69,6 +69,8 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
 .strich { display: inline-block; width: 22px; height: 4px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
 .strich.ok { background: var(--ok); } .strich.unsicher { background: var(--unsicher); } .strich.kein_match { background: var(--kein_match); }
 .strich.manuell { background: var(--manuell); } .strich.kante { background: var(--kante); height: 7px; opacity: .7; } .strich.bn { background: var(--bn); height: 2px; }
+.strich.kandidat { background: repeating-linear-gradient(90deg, var(--kandidat) 0 6px, transparent 6px 9px); height: 5px; }
+.strich.rest { background: #f08c00; height: 2px; opacity: .45; }
 .zoomhinweis { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: #fff3bf; padding: 6px 12px; border-radius: 4px; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 .toast { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); background: #212529; color: #fff; padding: 8px 14px; border-radius: 4px; }
 dialog { border: none; border-radius: 8px; width: 520px; max-width: 95vw; box-shadow: 0 6px 30px rgba(0,0,0,.3); }
@@ -79,3 +81,10 @@ dialog fieldset { border: 1px solid var(--rand); border-radius: 4px; }
 .zuordnung select { flex: 1; }
 .fehler { color: #c92a2a; font-size: 13px; }
 .maplibregl-popup-content { font-size: 12px; max-width: 320px; }
+
+.probleme { margin: 4px 0 6px; }
+.probleme .p { display: flex; gap: 6px; align-items: baseline; padding: 4px 6px; margin-bottom: 3px; border-left: 4px solid var(--unsicher);
+  background: #fff9db; border-radius: 3px; cursor: pointer; font-size: 12px; }
+.probleme .p.kein_match { border-left-color: var(--kein_match); background: #fff5f5; }
+.probleme .p:hover { filter: brightness(.96); }
+.probleme .p .k { margin-left: auto; color: #868e96; white-space: nowrap; }
