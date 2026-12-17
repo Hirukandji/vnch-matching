@@ -85,8 +85,20 @@ Alles wird in LV95 (Meter) gerechnet.
    Ist die zweite fast gleich gut, wird das Objekt als *unsicher* markiert.
 5. **Lückenschluss:** kurze Kreuzungs- und Kreiselstücke, die zwei gewählte Kanten verbinden, werden über den
    kürzesten Netzweg ergänzt.
-6. **Status:** *ok*, wenn ≥ 90 % abgedeckt, keine Lücke, keine parallelen Kandidaten, kein Attributkonflikt und
-   der mittlere Abstand < 60 % der Toleranz ist; *kein Match*, wenn < 30 % abgedeckt; sonst *unsicher*.
+6. **Status:** *kein Match*, wenn die Abdeckung unter dem Schwellwert liegt; *unsicher*, wenn **eines** der folgenden Kriterien zutrifft; sonst *ok*.
+
+   | Schwellwert (einstellbar) | Standard | macht „unsicher“, wenn … |
+   |---|---|---|
+   | „ok“ erst ab Abdeckung | 90 % | weniger der Fachnetz-Länge durch Segmente abgedeckt ist |
+   | „kein Match“ unter Abdeckung | 30 % | (darunter rot statt orange) |
+   | Paralleler Kandidat unsicher ab | 85 % | ein paralleles Segment fast so gut bewertet ist wie das gewählte (100 % = nie) |
+   | Max. mittlerer Abstand | 60 % der Toleranz | die Segmente im Mittel weiter entfernt liegen (bei 15 m Toleranz: 9 m) |
+   | Lücken im Kantenzug prüfen | ein | die gewählten Segmente im Netz nicht verbunden sind |
+   | Nicht abgedeckte Stellen ignorieren unter | 10 m | (kürzere Abschnitte ohne Segment zählen nicht) |
+   | Attributvergleich | – | ein verglichenes Attribut abweicht (nur wenn ein Vergleich eingestellt ist) |
+
+   Die Schwellwerte stellen Sie beim Hochladen ein („Schwellwerte für unsicher / kein Match“) oder später über
+   „⋯ → Auto-Matching neu rechnen…“. Für lange Objekte hilft z. B. „ok ab 80 %“ und „ignorieren unter 50 m“.
 
 Über „⋯ → Auto-Matching neu rechnen…“ lassen sich Netz-Typ, Toleranz und Winkel ändern. Manuell bestätigte
 Objekte bleiben dabei erhalten.

@@ -117,6 +117,7 @@ class NeuesProjekt(BaseModel):
     max_winkel: float = 35.0
     zuordnungen: list[dict] = []
     label_feld: str | None = None
+    schwellwerte: dict = {}
 
 
 @app.post("/api/projekte")
@@ -130,6 +131,7 @@ def projekt_neu(p: NeuesProjekt):
         raise HTTPException(400, str(ex))
     param = dict(profil=p.profil, toleranz=p.toleranz, max_winkel=p.max_winkel,
                  zuordnungen=[z for z in p.zuordnungen if z.get("fach") and z.get("tlm")])
+    param.update(_schwellwerte(p.schwellwerte))
     pr = PROJEKTE.neu(gdf, p.name, up["datei"], param, p.label_feld)
     shutil.rmtree(up["ordner"], ignore_errors=True)
     UPLOADS.pop(p.token, None)
@@ -161,11 +163,20 @@ def projekt_loeschen(pid: str):
     return {"ok": True}
 
 
+SCHWELLWERTE = ("min_abdeckung", "kein_match_unter", "parallel_faktor", "max_abstand_anteil", "luecken_pruefen",
+                "min_stelle_m")
+
+
+def _schwellwerte(d: dict | None) -> dict:
+    return {k: v for k, v in (d or {}).items() if k in SCHWELLWERTE and v is not None}
+
+
 class Neuberechnung(BaseModel):
     profil: str | None = None
     toleranz: float | None = None
     max_winkel: float | None = None
     zuordnungen: list[dict] | None = None
+    schwellwerte: dict | None = None
 
 
 @app.post("/api/projekte/{pid}/matching")
@@ -173,8 +184,9 @@ def neu_matchen(pid: str, p: Neuberechnung):
     """Auto-Matching neu rechnen. Manuell bestätigte Objekte bleiben erhalten."""
     pr = _pr(pid)
     for k, v in p.model_dump().items():
-        if v is not None:
+        if v is not None and k != "schwellwerte":
             pr.meta["param"][k] = v
+    pr.meta["param"].update(_schwellwerte(p.schwellwerte))
     pr.matching_starten(BN)
     return pr.zusammenfassung()
 

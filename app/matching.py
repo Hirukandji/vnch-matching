@@ -90,6 +90,16 @@ class Parameter:
     min_anteil: float = 0.6  # Anteil der Kantenlänge, der passen muss
     min_teil_m: float = 20.0  # oder: so viele Meter passen (Teilkante an Enden)
     zuordnungen: list = field(default_factory=list)  # [{"fach": "STRNAME", "tlm": "STRASSENNAME"}]
+    # Schwellwerte für die Einstufung "ok" / "unsicher" / "kein Match"
+    min_abdeckung: float = 0.9       # Abdeckung darunter -> unsicher
+    kein_match_unter: float = 0.3    # Abdeckung darunter -> kein Match
+    parallel_faktor: float = 0.85    # zweitbester paralleler Kandidat >= Faktor * bester -> unsicher
+    max_abstand_anteil: float = 0.6  # mittlerer Abstand > Anteil * Toleranz -> unsicher
+    luecken_pruefen: bool = True     # unterbrochener Kantenzug -> unsicher
+    min_stelle_m: float = 10.0       # kürzere nicht abgedeckte Abschnitte werden ignoriert
+
+    ZAHLEN = ("toleranz", "max_winkel", "min_anteil", "min_teil_m", "min_abdeckung", "kein_match_unter",
+              "parallel_faktor", "max_abstand_anteil", "min_stelle_m")
 
     @classmethod
     def aus_dict(cls, d: dict) -> "Parameter":
@@ -97,10 +107,9 @@ class Parameter:
         for k, v in (d or {}).items():
             if hasattr(p, k):
                 setattr(p, k, v)
-        p.toleranz = float(p.toleranz)
-        p.max_winkel = float(p.max_winkel)
-        p.min_anteil = float(p.min_anteil)
-        p.min_teil_m = float(p.min_teil_m)
+        for k in cls.ZAHLEN:
+            setattr(p, k, float(getattr(p, k)))
+        p.luecken_pruefen = bool(p.luecken_pruefen)
         return p
 
 
@@ -295,7 +304,7 @@ class Matcher:
                 if lang > 5 and ov > 0.5 * lang:
                     # Paralleler Kandidat: mehrdeutig, wenn fast gleich gut
                     best = max((qq for (x, y), qq in zip(akz_iv, akz_q) if min(b, y) > max(a, x)), default=0)
-                    if q >= 0.85 * best and r["anteil"] >= 0.8:
+                    if q >= self.p.parallel_faktor * best and r["anteil"] >= 0.8:
                         mehrdeutig += 1
                         sieger = [g["e"] for g in gewaehlt if g["teil"] == ti and min(b, g["s1"]) > max(a, g["s0"])]
                         parallele.append(dict(a=a, b=b, kand=[e] + sieger[:3]))
@@ -311,13 +320,15 @@ class Matcher:
         return res
 
     # --------------------------------------------------------------
-    def problemstellen(self, geom, gewaehlt, parallele, alle_kand, min_len=10.0, max_kand=25):
+    def problemstellen(self, geom, gewaehlt, parallele, alle_kand, min_len=None, max_kand=25):
         """Lokalisiert die unsicheren Stellen entlang der Fachnetz-Linie.
 
         Rückgabe: Liste {a, b (m entlang Linie), typ, text, kand: [Kantenindizes]}.
         """
         bn = self.bn
         tol = self.p.toleranz
+        if min_len is None:
+            min_len = self.p.min_stelle_m
         teile = _teile(geom)
         if not teile:
             return []
@@ -364,7 +375,7 @@ class Matcher:
         for p in probleme:
             p["kand"] = kandidaten_bei(p["a"], p["b"])
         # 1b) topologische Lücken (Kantenzug nicht verbunden), wo geometrisch alles abgedeckt ist
-        if len(sel) > 1:
+        if len(sel) > 1 and self.p.luecken_pruefen:
             parent = {}
 
             def find(x):
@@ -404,7 +415,7 @@ class Matcher:
             if g.get("konfl"):
                 probleme.append(dict(a=g["s0"], b=g["s1"], typ="attribut", kand=[g["e"]] + kandidaten_bei(g["s0"], g["s1"])[:5],
                                      text="Attribut weicht ab: " + ", ".join(g["konfl"])))
-            elif g["md"] > 0.6 * tol:
+            elif g["md"] > self.p.max_abstand_anteil * tol:
                 probleme.append(dict(a=g["s0"], b=g["s1"], typ="abstand", kand=[g["e"]] + kandidaten_bei(g["s0"], g["s1"])[:5],
                                      text=f"Segment im Mittel {g['md']:.1f} m entfernt"))
         if not probleme:  # z.B. sehr kurze Objekte: ganzes Objekt markieren
@@ -513,19 +524,20 @@ class Matcher:
         komponenten = len({find(bn.fn[g["e"]]) for g in gewaehlt})
         konflikte = sorted({k for g in gewaehlt for k in g.get("konfl", [])})
         gruende = []
-        if not gewaehlt or abdeckung < 0.3:
+        p = self.p
+        if not gewaehlt or abdeckung < p.kein_match_unter:
             status = "kein_match"
             gruende.append("keine passenden Basisnetz-Kanten" if not gewaehlt else f"Abdeckung nur {abdeckung:.0%}")
         else:
-            if abdeckung < 0.9:
+            if abdeckung < p.min_abdeckung:
                 gruende.append(f"Abdeckung {abdeckung:.0%}")
             if mehrdeutig:
                 gruende.append(f"{mehrdeutig} parallele Kandidaten")
-            if komponenten > 1:
+            if komponenten > 1 and p.luecken_pruefen:
                 gruende.append(f"{komponenten - 1} Lücke(n) im Kantenzug")
             if konflikte:
                 gruende.append("Attribut weicht ab: " + ", ".join(konflikte))
-            if md is not None and md > 0.6 * self.p.toleranz:
+            if md is not None and md > p.max_abstand_anteil * p.toleranz:
                 gruende.append(f"mittlerer Abstand {md:.1f} m")
             status = "unsicher" if gruende else "ok"
         konf = 0.0

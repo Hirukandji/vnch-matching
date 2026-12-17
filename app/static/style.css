@@ -100,3 +100,8 @@ dialog fieldset { border: 1px solid var(--rand); border-radius: 4px; }
 .strich.kante-u { background: #fd7e14; height: 7px; }
 .kantenliste .k.unsicher { background: #fff4e6; color: #d9480f; }
 .kantenliste .k.unsicher.aktiv, .kantenliste .k.aktiv { background: #ffe066; }
+details.schwellen { border: 1px solid var(--rand); border-radius: 4px; padding: 4px 8px; }
+details.schwellen summary { font-weight: 600; font-size: 13px; margin: 0; }
+details.schwellen > div { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+dialog { max-height: 92vh; overflow-y: auto; }
+dialog label.check { flex-direction: row; align-items: center; color: #212529; }

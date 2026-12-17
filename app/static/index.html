@@ -142,6 +142,7 @@
         <label>Max. Winkel [°] <input type="number" id="upWinkel" value="35" min="5" max="90" step="5"></label>
       </div>
       <label>Bezeichnungsfeld (Anzeige) <select id="upLabel"></select></label>
+      <details class="schwellen"><summary>Schwellwerte für „unsicher“ / „kein Match“</summary><div id="upSchwellen"></div></details>
       <fieldset>
         <legend>Attributvergleich Fachnetz ↔ TLM (optional)</legend>
         <p class="hinweis">Gleiche Werte erhöhen die Sicherheit, abweichende Werte werden als „unsicher“ markiert.</p>
@@ -166,6 +167,7 @@
       <label>Suchtoleranz [m] <input type="number" id="nmToleranz" min="2" max="100" step="1"></label>
       <label>Max. Winkel [°] <input type="number" id="nmWinkel" min="5" max="90" step="5"></label>
     </div>
+    <details class="schwellen" open><summary>Schwellwerte für „unsicher“ / „kein Match“</summary><div id="nmSchwellen"></div></details>
     <div class="zeile rechts">
       <button value="abbrechen">Abbrechen</button>
       <button id="nmStart" value="ok" class="primaer">Neu rechnen</button>

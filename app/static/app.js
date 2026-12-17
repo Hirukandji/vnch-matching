@@ -588,13 +588,15 @@ $("btnProjektLoeschen").addEventListener("click", async () => {
 $("btnNeuMatchen").addEventListener("click", () => {
   const p = S.projekt.param;
   $("nmProfil").value = p.profil; $("nmToleranz").value = p.toleranz; $("nmWinkel").value = p.max_winkel;
+  schwellenFormular("nmSchwellen", p);
   $("dlgNeuMatchen").showModal();
 });
 $("dlgNeuMatchen").addEventListener("close", async () => {
   if ($("dlgNeuMatchen").returnValue !== "ok") return;
   S.projekt = await api(`/api/projekte/${S.projekt.id}/matching`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ profil: $("nmProfil").value, toleranz: +$("nmToleranz").value, max_winkel: +$("nmWinkel").value }) });
+    body: JSON.stringify({ profil: $("nmProfil").value, toleranz: +$("nmToleranz").value, max_winkel: +$("nmWinkel").value,
+      schwellwerte: schwellenLesen("nmSchwellen") }) });
   S.projekt.job = { status: "läuft", fortschritt: 0 };
   zeigeProjekt(); starteJobPoll();
 });
@@ -606,11 +608,39 @@ $("btnExport").addEventListener("click", () => {
   window.location.href = u;
 });
 
+// ------------------------------------------------------------------ Schwellwerte
+const SCHWELLEN = [
+  // [Schlüssel, Beschriftung, Einheit, Faktor Anzeige->Wert, min, max, Hinweis]
+  ["min_abdeckung", "„ok“ erst ab Abdeckung", "%", 100, 50, 100, "Anteil der Fachnetz-Länge, der durch Basisnetz-Segmente abgedeckt sein muss."],
+  ["kein_match_unter", "„kein Match“ unter Abdeckung", "%", 100, 0, 90, "Darunter wird das Objekt rot statt orange."],
+  ["parallel_faktor", "Paralleler Kandidat unsicher ab", "% der besten Bewertung", 100, 50, 100, "100 = parallele Segmente nie als unsicher werten."],
+  ["max_abstand_anteil", "Max. mittlerer Abstand", "% der Suchtoleranz", 100, 10, 100, "Liegen die Segmente im Mittel weiter weg, wird das Objekt unsicher."],
+  ["min_stelle_m", "Nicht abgedeckte Stellen ignorieren unter", "m", 1, 0, 500, "Kurze Abschnitte ohne Segment zählen nicht als Problemstelle."],
+];
+function schwellenFormular(id, werte) {
+  const w = { ...S.status.parameter, ...(werte || {}) };
+  $(id).innerHTML = SCHWELLEN.map(([k, txt, einh, f, mi, ma, hint]) =>
+    `<label title="${esc(hint)}">${esc(txt)} [${esc(einh)}]
+      <input type="number" data-k="${k}" data-f="${f}" min="${mi}" max="${ma}" step="1" value="${Math.round(w[k] * f)}"></label>`).join("") +
+    `<label class="check" title="Unterbrochener Kantenzug (Basisnetz-Segmente nicht verbunden) macht das Objekt unsicher.">
+      <input type="checkbox" data-k="luecken_pruefen" ${w.luecken_pruefen ? "checked" : ""}> Lücken im Kantenzug als „unsicher“ werten</label>
+     <div class="zeile"><button type="button" class="klein" data-reset>Standardwerte</button></div>`;
+  $(id).querySelector("[data-reset]").addEventListener("click", () => schwellenFormular(id, {}));
+}
+function schwellenLesen(id) {
+  const d = {};
+  $(id).querySelectorAll("input[data-k]").forEach((el) => {
+    d[el.dataset.k] = el.type === "checkbox" ? el.checked : (+el.value) / (+el.dataset.f);
+  });
+  return d;
+}
+
 // ------------------------------------------------------------------ Upload
 let UP = null;
 $("btnNeu").addEventListener("click", () => {
   $("frmUpload").reset(); $("upSchritt2").classList.add("hidden"); $("upStart").disabled = true; $("upFehler").textContent = "";
   $("upProfil").value = "langsamverkehr";
+  schwellenFormular("upSchwellen", {});
   $("dlgUpload").showModal();
 });
 $("upAbbrechen").addEventListener("click", () => $("dlgUpload").close());
@@ -656,7 +686,7 @@ $("upStart").addEventListener("click", async () => {
     .map((d) => ({ fach: d.querySelector(".zf").value, tlm: d.querySelector(".zt").value })).filter((z) => z.fach);
   const body = { token: UP.token, layer: $("upLayer").value, name: $("upName").value || "Fachnetz",
     profil: $("upProfil").value, toleranz: +$("upToleranz").value, max_winkel: +$("upWinkel").value,
-    zuordnungen: zu, label_feld: $("upLabel").value || null };
+    zuordnungen: zu, label_feld: $("upLabel").value || null, schwellwerte: schwellenLesen("upSchwellen") };
   $("upStart").disabled = true; $("upFehler").textContent = "Lese Fachnetz…";
   try {
     const p = await api("/api/projekte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
