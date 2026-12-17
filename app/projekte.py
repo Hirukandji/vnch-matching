@@ -265,11 +265,13 @@ class Projekt:
             zugewiesen = {kk["e"] for kk in r.get("kanten", [])}
             for p in r.get("probleme", []) or []:
                 pg = abschnitt(teile, offs, p["a"], p["b"])
-                bb = None
+                bb, geo = None, None
                 if pg is not None:
-                    bb = list(shapely.bounds(gpd.GeoSeries([pg.buffer(30)], crs=2056).to_crs(4326).values[0]))
+                    wgs = gpd.GeoSeries([pg, pg.buffer(30)], crs=2056).to_crs(4326).values
+                    bb = list(shapely.bounds(wgs[1]))
+                    geo = json.loads(shapely.to_geojson(shapely.set_precision(wgs[0], 1e-7)))
                 probleme.append(dict(typ=p["typ"], text=p.get("text"), laenge_m=round(p["b"] - p["a"]), bbox=bb,
-                                     kand=p.get("kand", [])))
+                                     geometry=geo, kand=p.get("kand", [])))
                 kand += [e for e in p.get("kand", []) if e not in zugewiesen]
         kand = list(dict.fromkeys(kand))
         return dict(probleme=probleme, kandidaten_geojson=kanten_geojson(bn, kand),fid=fid, attribute=attrs, ergebnis={x: r.get(x) for x in

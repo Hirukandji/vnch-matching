@@ -6,6 +6,7 @@
 <title>VNCH Matching-Korrektur</title>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
 </head>
 <body>
 <header>
@@ -40,7 +41,8 @@
       <div id="pJob" class="job hidden"><div class="bar"><div id="pJobBar"></div></div><span id="pJobText"></span></div>
       <div id="pStat" class="statchips"></div>
       <div class="zeile">
-        <button id="btnNaechstes" class="primaer" title="Taste N">Nächstes Problem ▸</button>
+        <button id="btnNaechstes" class="primaer" title="Taste N: nächste Problemstelle (Shift+N: nächstes Objekt)">Nächstes Problem ▸</button>
+        <span id="navInfo" class="navinfo"></span>
         <label class="check"><input type="checkbox" id="chkWeiter" checked> nach Speichern weiter</label>
       </div>
       <details id="exportBox">
@@ -106,7 +108,9 @@
       <div><span class="strich kein_match"></span>Stelle ohne Match</div>
       <div><span class="strich rest"></span>übriger Abschnitt (unsicher/rot)</div>
       <div><span class="strich manuell"></span>manuell bestätigt</div>
-      <div><span class="strich kante"></span>zugewiesene TNE-Kante</div>
+      <div><span class="strich kante"></span>zugewiesene TNE-Kante (gewähltes Objekt)</div>
+      <div><span class="strich hl"></span>markierte Kante (Klick in Liste)</div>
+      <div><span class="strich stelle"></span>aktive Problemstelle</div>
       <div><span class="strich kandidat"></span>möglicher Kandidat</div>
       <div><span class="strich bn"></span>Basisnetz (ab Zoom 13)</div>
       <hr>

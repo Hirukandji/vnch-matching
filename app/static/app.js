@@ -10,7 +10,7 @@ const bnFarbe = (h) => ["case", ["boolean", ["feature-state", "hover"], false], 
 const $ = (id) => document.getElementById(id);
 const S = {
   status: null, projekt: null, liste: [], filterStatus: new Set(["ok", "unsicher", "kein_match", "manuell", "offen"]),
-  sel: null, objekt: null, edit: false, arbeit: new Map(), letzteKante: null,
+  sel: null, objekt: null, stelle: 0, edit: false, arbeit: new Map(), letzteKante: null,
   bnFeatures: new Map(), kandFeatures: new Map(), bnAbort: null, poll: null, fachFC: null, probFC: null,
 };
 
@@ -65,14 +65,19 @@ map.on("load", () => {
 
   map.addLayer({ id: "fach-sel", type: "line", source: "fach", filter: ["==", ["get", "fid"], -1],
     paint: { "line-color": "#495057", "line-width": 14, "line-opacity": 0.22 }, layout: { "line-cap": "round", "line-join": "round" } });
-  map.addLayer({ id: "kanten", type: "line", source: "kanten",
-    paint: { "line-color": "#ae3ec9", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 9], "line-opacity": 0.65 },
+  map.addSource("stelle", { type: "geojson", data: leerFC() });
+  map.addLayer({ id: "stelle", type: "line", source: "stelle",
+    paint: { "line-color": "#212529", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 10, 16, 18], "line-opacity": 0.25 },
     layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "bn", type: "line", source: "bn", minzoom: BN_MINZOOM,
     paint: { "line-color": bnFarbe(BN_FARBE),
       "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 4, 1.6], "line-opacity": 0.9 } });
   map.addLayer({ id: "kand", type: "line", source: "kand",
     paint: { "line-color": KAND_FARBE, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "line-dasharray": [1.5, 1] } });
+  // referenzierte Basisnetz-Kanten des gewählten Objekts: kräftig violett, über dem Basisnetz
+  map.addLayer({ id: "kanten", type: "line", source: "kanten",
+    paint: { "line-color": "#be4bdb", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 16, 10], "line-opacity": 0.9 },
+    layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "fach", type: "line", source: "fach",
     paint: {
       "line-color": ["match", ["get", "st"], "ok", FARBEN.ok, "unsicher", FARBEN.unsicher, "kein_match", FARBEN.kein_match,
@@ -92,6 +97,14 @@ map.on("load", () => {
   map.addLayer({ id: "kand-hit", type: "line", source: "kand", paint: { "line-width": 12, "line-opacity": 0 } });
   map.addLayer({ id: "bn-arbeit", type: "line", source: "kanten", filter: ["==", ["get", "neu"], true],
     paint: { "line-color": "#2b8a3e", "line-width": 3, "line-dasharray": [2, 1] } });
+  // markierte Kante (Klick in Liste oder Karte)
+  map.addSource("hl", { type: "geojson", data: leerFC() });
+  map.addLayer({ id: "hl-rand", type: "line", source: "hl",
+    paint: { "line-color": "#212529", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 8, 16, 15] },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "hl", type: "line", source: "hl",
+    paint: { "line-color": "#ffd43b", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10] },
+    layout: { "line-cap": "round", "line-join": "round" } });
 
   ladeBasisnetz();
   init();
@@ -144,7 +157,9 @@ map.on("click", async (e) => {
   if (ff.length) { waehle(ff[0].properties.fid, false); return; }
   const fb = map.queryRenderedFeatures(e.point, { layers: ["kand-hit", "bn-hit"] })[0];
   if (fb) {
-    const k = await api(`/api/basisnetz/${fb.properties.i ?? fb.id}`);
+    const ei = fb.properties.i ?? fb.id;
+    if (S.objekt && S.objekt.kanten.some((k) => k.i === ei)) markiereKante(ei, false);
+    const k = await api(`/api/basisnetz/${ei}`);
     new maplibregl.Popup().setLngLat(e.lngLat).setHTML(kantePopup(k)).addTo(map);
   }
 });
@@ -210,6 +225,8 @@ async function oeffneProjekt(pid) {
   $("objektPanel").classList.add("hidden");
   map.getSource("kanten")?.setData(leerFC());
   map.getSource("kand")?.setData(leerFC());
+  map.getSource("hl")?.setData(leerFC());
+  map.getSource("stelle")?.setData(leerFC());
   if (!pid) {
     map.getSource("probleme").setData(leerFC());
     S.projekt = null; ["projektPanel", "listePanel"].forEach((x) => $(x).classList.add("hidden"));
@@ -285,6 +302,7 @@ async function ladeFachnetz(zoomen) {
 // ------------------------------------------------------------------ Liste
 async function ladeListe() {
   S.liste = await api(`/api/projekte/${S.projekt.id}/liste`);
+  navInfo();
   zeigeListe();
 }
 function gefilterteListe() {
@@ -308,14 +326,57 @@ function zeigeListe() {
 $("listeFilter").addEventListener("change", zeigeListe);
 $("listeSuche").addEventListener("input", zeigeListe);
 
-function naechstes() {
-  const l = S.liste.filter((x) => x.st === "unsicher" || x.st === "kein_match")
-    .sort((a, b) => a.fid - b.fid);
+const istProblem = (x) => x.st === "unsicher" || x.st === "kein_match";
+
+// N: nächste Problemstelle im Objekt, danach nächstes Objekt (Reihenfolge wie in der Liste)
+function naechstes(nurObjekt = false) {
+  const pr = S.objekt?.probleme || [];
+  if (!nurObjekt && S.objekt && !S.objekt.ergebnis.manuell && S.stelle + 1 < pr.length) {
+    zeigeStelle(S.stelle + 1, true);
+    return;
+  }
+  let l = gefilterteListe().filter(istProblem);
+  if (!l.length) l = S.liste.filter(istProblem);
   if (!l.length) { toast("Keine offenen Probleme mehr 🎉"); return; }
-  const n = l.find((x) => x.fid > (S.sel ?? 0)) || l[0];
+  const i = l.findIndex((x) => x.fid === S.sel);
+  const n = l[(i + 1) % l.length];
   waehle(n.fid, true);
 }
-$("btnNaechstes").addEventListener("click", naechstes);
+
+function zeigeStelle(i, zoomen) {
+  const pr = S.objekt?.probleme || [];
+  S.stelle = i;
+  const p = pr[i];
+  map.getSource("stelle").setData(p?.geometry ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: p.geometry, properties: {} }] } : leerFC());
+  document.querySelectorAll("#oProbleme .p").forEach((el) => el.classList.toggle("aktiv", +el.dataset.i === i));
+  if (zoomen && p?.bbox) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 80, maxZoom: 18, duration: 400 });
+  navInfo();
+}
+
+function navInfo() {
+  const l = S.liste.filter(istProblem);
+  const pr = S.objekt?.probleme || [];
+  const teile = [];
+  if (S.objekt && pr.length && !S.objekt.ergebnis.manuell) teile.push(`Stelle ${S.stelle + 1}/${pr.length}`);
+  teile.push(`${l.length} Objekte offen`);
+  $("navInfo").textContent = teile.join(" · ");
+}
+
+function markiereKante(e, zoomen) {
+  const quelle = S.edit ? S.arbeit.get(e)?.f
+    : (S.objekt?.kanten_geojson.features.find((x) => x.id === e) || S.kandFeatures.get(e));
+  map.getSource("hl").setData(quelle ? { type: "FeatureCollection", features: [quelle] } : leerFC());
+  document.querySelectorAll("#oKanten .k").forEach((el) => el.classList.toggle("aktiv", +el.dataset.e === e));
+  const row = document.querySelector(`#oKanten .k[data-e="${e}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
+  if (zoomen && quelle) {
+    const cs = quelle.geometry.type === "LineString" ? quelle.geometry.coordinates : quelle.geometry.coordinates.flat();
+    const bb = cs.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(cs[0], cs[0]));
+    map.fitBounds(bb, { padding: 120, maxZoom: 18, duration: 300 });
+  }
+}
+
+$("btnNaechstes").addEventListener("click", (ev) => naechstes(ev.shiftKey));
 
 // ------------------------------------------------------------------ Objekt
 async function waehle(fid, zoomen) {
@@ -324,15 +385,20 @@ async function waehle(fid, zoomen) {
   map.setFilter("fach-sel", ["==", ["get", "fid"], fid]);
   S.objekt = await api(`/api/projekte/${S.projekt.id}/objekte/${fid}`);
   zeigeObjekt();
-  const ersteStelle = (S.objekt.probleme || []).find((p) => p.bbox);
-  if (zoomen && ersteStelle) {
-    const [x0, y0, x1, y1] = ersteStelle.bbox;
-    map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 18, duration: 400 });
+  map.getSource("hl").setData(leerFC());
+  const hatStellen = (S.objekt.probleme || []).length > 0 && !S.objekt.ergebnis.manuell;
+  if (hatStellen) zeigeStelle(0, zoomen);
+  else { map.getSource("stelle").setData(leerFC()); S.stelle = 0; navInfo(); }
+  if (zoomen && hatStellen && S.objekt.probleme[0].bbox) {
+    // schon gezoomt
   } else if (zoomen) {
     const [x0, y0, x1, y1] = S.objekt.bbox;
     map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 17, duration: 400 });
   }
-  document.querySelectorAll("#liste .e").forEach((el) => el.classList.toggle("aktiv", +el.dataset.fid === fid));
+  document.querySelectorAll("#liste .e").forEach((el) => {
+    el.classList.toggle("aktiv", +el.dataset.fid === fid);
+    if (+el.dataset.fid === fid) el.scrollIntoView({ block: "nearest" });
+  });
 }
 
 function zeigeObjekt() {
@@ -348,10 +414,7 @@ function zeigeObjekt() {
   $("oProbleme").innerHTML = (o.probleme || []).map((p, i) =>
     `<div class="p ${r.status === "kein_match" ? "kein_match" : ""}" data-i="${i}" title="Klick: zur Stelle zoomen">
       <span>${i + 1}. ${esc(p.text)}</span><span class="k">${p.kand.length ? p.kand.length + " Kand." : ""}</span></div>`).join("");
-  $("oProbleme").querySelectorAll(".p").forEach((el) => el.addEventListener("click", () => {
-    const p = o.probleme[+el.dataset.i];
-    if (p.bbox) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 80, maxZoom: 18, duration: 400 });
-  }));
+  $("oProbleme").querySelectorAll(".p").forEach((el) => el.addEventListener("click", () => zeigeStelle(+el.dataset.i, true)));
   S.kandFeatures.clear();
   for (const f of (o.kandidaten_geojson?.features || [])) S.kandFeatures.set(f.id, f);
   zeigeKandidaten();
@@ -377,15 +440,10 @@ function zeigeKantenliste(ks, editierbar = false) {
       <span>${k.l != null ? Math.round(k.l) + " m" : ""}${teil}${editierbar ? ' <span class="x" title="entfernen">✕</span>' : ""}</span></div>`;
   }).join("") || '<div class="hinweis" style="padding:4px 6px">keine</div>';
   $("oKanten").querySelectorAll(".k").forEach((el) => {
+    const e = +el.dataset.e;
     el.addEventListener("click", (ev) => {
-      const e = +el.dataset.e;
       if (ev.target.classList.contains("x")) { kanteUmschalten(e, false); return; }
-      const f = S.edit ? S.arbeit.get(e)?.f : S.objekt.kanten_geojson.features.find((x) => x.id === e);
-      if (f) {
-        const cs = f.geometry.coordinates.flat(f.geometry.type === "LineString" ? 0 : 1);
-        const b = cs.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(cs[0], cs[0]));
-        map.fitBounds(b, { padding: 120, maxZoom: 18, duration: 300 });
-      }
+      markiereKante(e, true);
     });
   });
 }
@@ -430,6 +488,7 @@ function arbeitZeigen() {
 async function kanteUmschalten(e, pfad) {
   if (S.arbeit.has(e) && !pfad) {
     S.arbeit.delete(e);
+    map.getSource("hl").setData(leerFC());
   } else if (pfad && S.letzteKante != null && S.letzteKante !== e) {
     try {
       const fc = await api(`/api/basisnetz/pfad?von=${S.letzteKante}&nach=${e}`);
@@ -472,7 +531,8 @@ async function nachAenderung(r, meldung) {
     map.getSource("probleme").setData(S.probFC);
   }
   toast(meldung);
-  if ($("chkWeiter").checked && meldung === "Gespeichert") naechstes();
+  navInfo();
+  if ($("chkWeiter").checked && meldung === "Gespeichert") naechstes(true);
 }
 
 $("btnEdit").addEventListener("click", editStarten);
@@ -494,7 +554,7 @@ document.addEventListener("keydown", (ev) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
   if (!S.projekt) return;
   const k = ev.key.toLowerCase();
-  if (k === "n" && !S.edit) naechstes();
+  if (k === "n" && !S.edit) naechstes(ev.shiftKey);
   else if (k === "e" && !S.edit && S.objekt) editStarten();
   else if (k === "b" && !S.edit && S.objekt) $("btnOk").click();
   else if (k === "s" && S.edit) $("btnSpeichern").click();
