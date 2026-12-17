@@ -92,7 +92,7 @@ dialog fieldset { border: 1px solid var(--rand); border-radius: 4px; }
 .navinfo { font-size: 12px; color: #495057; }
 .probleme .p.aktiv { outline: 2px solid #212529; }
 .kantenliste .k.aktiv { background: #ffe066; }
-.strich.stelle { background: #212529; opacity: .25; height: 10px; }
+.strich.stelle { background: #f08c00; opacity: .4; height: 10px; }
 .punkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: middle; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #ced4da; }
 .punkt.unsicher { background: var(--unsicher); } .punkt.kein_match { background: var(--kein_match); margin-right: 6px; }
 .strich.pkante { background: var(--unsicher); height: 6px; box-shadow: 0 0 0 2px #212529; }
@@ -105,3 +105,6 @@ details.schwellen summary { font-weight: 600; font-size: 13px; margin: 0; }
 details.schwellen > div { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 dialog { max-height: 92vh; overflow-y: auto; }
 dialog label.check { flex-direction: row; align-items: center; color: #212529; }
+.fehlerbanner { background: #c92a2a; color: #fff; padding: 6px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 13px; }
+.fehlerbanner.info { background: #e67700; }
+.fehlerbanner button { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }

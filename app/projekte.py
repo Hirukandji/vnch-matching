@@ -251,7 +251,14 @@ class Projekt:
                     if st not in ("unsicher", "kein_match"):
                         continue
                     gesehen = set()
-                    for s in self._stellen(k, r, bn):
+                    try:
+                        stellen = self._stellen(k, r, bn)
+                    except Exception:  # ein fehlerhaftes Objekt darf die Karte nicht blockieren
+                        import traceback
+                        print(f"Problemstellen für Objekt {fid} nicht berechenbar:")
+                        traceback.print_exc()
+                        stellen = []
+                    for s in stellen:
                         geoms.append(s["punkt"])
                         props.append(dict(art="punkt", fid=int(fid), st=st, pi=s["pi"], typ=s["typ"], text=s["text"]))
                         if s["typ"] in self.LUECKEN_TYPEN:
@@ -293,7 +300,13 @@ class Projekt:
         # Problemstellen, betroffene (unsichere) Kanten und mögliche Kandidaten (nur wenn nicht manuell)
         probleme, kand, unsicher = [], [], set()
         if not r.get("manuell") and anzeige_status(r) in ("unsicher", "kein_match"):
-            for s in self._stellen(k, r, bn):
+            try:
+                stellen = self._stellen(k, r, bn)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                stellen = []
+            for s in stellen:
                 wgs = gpd.GeoSeries([s["sub"], s["sub"].buffer(30), s["punkt"]], crs=2056).to_crs(4326).values
                 probleme.append(dict(typ=s["typ"], text=s["text"], laenge_m=round(s["b"] - s["a"]),
                                      bbox=list(shapely.bounds(wgs[1])),

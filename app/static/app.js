@@ -1,6 +1,23 @@
 /* VNCH Matching-Korrektur – Frontend (MapLibre GL, ohne Build-Schritt) */
 "use strict";
 
+const APP_VERSION = "2026-12-17.6";
+
+// Fehler sichtbar machen statt still zu scheitern
+function zeigeFehler(text, info = false) {
+  const b = document.getElementById("fehlerBanner");
+  if (!b) { console.error(text); return; }
+  document.getElementById("fehlerText").textContent = text;
+  b.classList.toggle("info", info);
+  b.classList.remove("hidden");
+}
+window.addEventListener("error", (e) => zeigeFehler("Fehler in der App: " + (e.message || e)));
+window.addEventListener("unhandledrejection", (e) => {
+  if (e.reason?.name === "AbortError") return;
+  zeigeFehler("Fehler: " + (e.reason?.message || e.reason));
+});
+document.getElementById("fehlerZu")?.addEventListener("click", () => document.getElementById("fehlerBanner").classList.add("hidden"));
+
 const FARBEN = { ok: "#2b8a3e", unsicher: "#f08c00", kein_match: "#e03131", manuell: "#1c7ed6", offen: "#868e96" };
 const STATUS_TEXT = { ok: "ok", unsicher: "unsicher", kein_match: "kein Match", manuell: "manuell", offen: "offen" };
 const BN_MINZOOM = 13;
@@ -67,7 +84,9 @@ map.on("load", () => {
     paint: { "line-color": "#495057", "line-width": 14, "line-opacity": 0.22 }, layout: { "line-cap": "round", "line-join": "round" } });
   map.addSource("stelle", { type: "geojson", data: leerFC() });
   map.addLayer({ id: "stelle", type: "line", source: "stelle",
-    paint: { "line-color": "#212529", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 10, 16, 18], "line-opacity": 0.25 },
+    paint: { "line-color": ["match", ["get", "st"], "kein_match", "#e03131", "#f08c00"],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 10, ["case", ["get", "aktiv"], 14, 9], 16, ["case", ["get", "aktiv"], 26, 18]],
+      "line-opacity": ["case", ["get", "aktiv"], 0.55, 0.3] },
     layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "bn", type: "line", source: "bn", minzoom: BN_MINZOOM,
     paint: { "line-color": bnFarbe(BN_FARBE),
@@ -210,6 +229,12 @@ $("chkFach").addEventListener("change", () => {
 
 // ------------------------------------------------------------------ Start
 async function init() {
+  try {
+    const st = await api("/api/status");
+    if (st.version && st.version !== APP_VERSION) {
+      zeigeFehler(`Der Browser verwendet eine alte Version der App (${APP_VERSION}, Server ${st.version}). Bitte Ctrl+F5 drücken.`, true);
+    }
+  } catch (e) { /* Status wird unten nochmals geladen */ }
   const bg = localStorage.getItem("vnch_bg");
   if (bg) { const r = document.querySelector(`input[name=bg][value=${bg}]`); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); } }
   S.status = await api("/api/status");
@@ -306,11 +331,12 @@ function starteJobPoll() {
 }
 
 async function ladeFachnetz(zoomen) {
+  // 1) Objektliste zuerst: Navigation („Nächstes Problem“) darf nie von den Kartenlayern abhängen
+  await ladeListe();
+  // 2) Fachnetz-Geometrien
   const fc = await api(`/api/projekte/${S.projekt.id}/fachnetz`);
   S.fachFC = fc;
   map.getSource("fach").setData(fc);
-  S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
-  map.getSource("probleme").setData(S.probFC);
   setzeKartenFilter();
   if (zoomen && fc.features.length) {
     const b = new maplibregl.LngLatBounds();
@@ -320,7 +346,17 @@ async function ladeFachnetz(zoomen) {
     }
     map.fitBounds(b, { padding: 30, duration: 0 });
   }
-  await ladeListe();
+  // 3) Problemstellen (Einfärbung); ein Fehler hier blockiert nichts anderes
+  await ladeProbleme();
+}
+
+async function ladeProbleme() {
+  try {
+    S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
+    map.getSource("probleme").setData(S.probFC);
+  } catch (e) {
+    zeigeFehler("Problemstellen konnten nicht geladen werden: " + e.message);
+  }
 }
 
 // ------------------------------------------------------------------ Liste
@@ -353,23 +389,38 @@ $("listeSuche").addEventListener("input", zeigeListe);
 const istProblem = (x) => x.st === "unsicher" || x.st === "kein_match";
 
 // N: nächstes unsicheres / rotes Objekt (nach Objekt-ID, wie in der ersten Version)
-function naechstes() {
-  const l = S.liste.filter(istProblem).sort((a, b) => a.fid - b.fid);
-  if (!l.length) { toast("Keine offenen Probleme mehr 🎉"); return; }
+async function naechstes() {
+  if (!S.projekt) return;
+  let l = S.liste.filter(istProblem).sort((a, b) => a.fid - b.fid);
+  const st = S.projekt.statistik || {};
+  if (!l.length && (st.unsicher || st.kein_match)) {
+    // Liste fehlt oder ist veraltet: neu laden und nochmals versuchen
+    await ladeListe();
+    l = S.liste.filter(istProblem).sort((a, b) => a.fid - b.fid);
+  }
+  if (!l.length) {
+    if (st.unsicher || st.kein_match) zeigeFehler(`Objektliste konnte nicht geladen werden (Statistik meldet ${st.unsicher} unsicher / ${st.kein_match} kein Match). Bitte Ctrl+F5.`);
+    else toast("Keine offenen Probleme mehr 🎉");
+    return;
+  }
   const n = l.find((x) => x.fid > (S.sel ?? 0)) || l[0];
   waehle(n.fid, true);
 }
 
+// Alle Problemstellen des gewählten Objekts einfärben; i >= 0 hebt eine Stelle hervor und zoomt hin
 function zeigeStelle(i, zoomen) {
-  const pr = S.objekt?.probleme || [];
+  const pr = (S.objekt && !S.objekt.ergebnis.manuell) ? (S.objekt.probleme || []) : [];
+  const st = S.objekt?.ergebnis?.anzeige_status;
   S.stelle = i;
-  const p = pr[i];
-  map.getSource("stelle").setData(p?.geometry ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: p.geometry, properties: {} }] } : leerFC());
-  // betroffene (unsichere) Basisnetz-Kanten dieser Stelle gelb markieren
-  const hl = (p?.betroffen || []).map((e) => S.objekt.kanten_geojson.features.find((x) => x.id === e)).filter(Boolean);
+  map.getSource("stelle").setData({ type: "FeatureCollection", features: pr.filter((p) => p.geometry).map((p, k) =>
+    ({ type: "Feature", geometry: p.geometry, properties: { st, aktiv: k === i } })) });
+  // betroffene (unsichere) Basisnetz-Kanten gelb markieren: der aktiven Stelle oder aller Stellen
+  const ids = new Set((i >= 0 ? [pr[i]] : pr).flatMap((p) => p?.betroffen || []));
+  const hl = [...ids].map((e) => S.objekt.kanten_geojson.features.find((x) => x.id === e)).filter(Boolean);
   map.getSource("hl").setData({ type: "FeatureCollection", features: hl });
-  document.querySelectorAll("#oKanten .k").forEach((el) => el.classList.toggle("aktiv", (p?.betroffen || []).includes(+el.dataset.e)));
   document.querySelectorAll("#oProbleme .p").forEach((el) => el.classList.toggle("aktiv", +el.dataset.i === i));
+  document.querySelectorAll("#oKanten .k").forEach((el) => el.classList.toggle("aktiv", ids.has(+el.dataset.e)));
+  const p = pr[i];
   if (zoomen && p?.bbox) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 80, maxZoom: 18, duration: 400 });
   navInfo();
 }
@@ -379,7 +430,8 @@ function navInfo() {
   const pr = S.objekt?.probleme || [];
   const teile = [];
   teile.push(`${l.length} Objekte offen`);
-  $("navInfo").textContent = teile.join(" · ");
+  const el = $("navInfo");
+  if (el) el.textContent = teile.join(" · ");
 }
 
 function markiereKante(e, zoomen) {
@@ -405,8 +457,7 @@ async function waehle(fid, zoomen) {
   map.setFilter("fach-sel", ["==", ["get", "fid"], fid]);
   S.objekt = await api(`/api/projekte/${S.projekt.id}/objekte/${fid}`);
   zeigeObjekt();
-  map.getSource("hl").setData(leerFC());
-  map.getSource("stelle").setData(leerFC()); S.stelle = -1; navInfo();
+  zeigeStelle(-1, false);  // alle Problemstellen des Objekts einfärben
   if (zoomen) {
     const [x0, y0, x1, y1] = S.objekt.bbox;
     map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 17, duration: 400 });
@@ -530,7 +581,7 @@ async function speichern(kanten) {
 async function nachAenderung(r, meldung) {
   editBeenden();
   S.objekt = r; S.projekt.statistik = r.statistik;
-  zeigeObjekt(); zeigeProjekt();
+  zeigeObjekt(); zeigeProjekt(); zeigeStelle(-1, false);
   const li = S.liste.find((x) => x.fid === r.fid);
   if (li) { li.st = r.ergebnis.anzeige_status; li.gr = (r.ergebnis.gruende || []).join("; "); li.konf = r.ergebnis.konfidenz; }
   zeigeListe();
@@ -543,8 +594,7 @@ async function nachAenderung(r, meldung) {
     S.probFC.features = S.probFC.features.filter((x) => x.properties.fid !== r.fid);
     map.getSource("probleme").setData(S.probFC);
   } else {
-    S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
-    map.getSource("probleme").setData(S.probFC);
+    await ladeProbleme();
   }
   toast(meldung);
   navInfo();

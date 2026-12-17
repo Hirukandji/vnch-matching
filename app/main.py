@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import VERSION
 from .basisnetz import Basisnetz, kuerzester_pfad
 from .export import FORMATE, exportieren
 from .matching import PROFILE, Parameter
@@ -44,6 +45,14 @@ UPLOADS: dict[str, dict] = {}
 app = FastAPI(title="VNCH Matching-Korrektur")
 
 
+@app.exception_handler(Exception)
+async def _fehler(request, ex):
+    """Unerwartete Fehler mit Ursache zurückgeben (wird in der App rot angezeigt) und ins Fenster schreiben."""
+    import traceback
+    traceback.print_exc()
+    return JSONResponse({"detail": f"Serverfehler bei {request.url.path}: {type(ex).__name__}: {ex}"}, status_code=500)
+
+
 @app.on_event("startup")
 def _start():
     if not BN.quelle.exists():
@@ -55,7 +64,7 @@ def _start():
 # ------------------------------------------------------------------ Basisnetz
 @app.get("/api/status")
 def status():
-    return dict(basisnetz=BN.status, bereit=BN.bereit.is_set(), quelle=str(BN.quelle.name),
+    return dict(version=VERSION, basisnetz=BN.status, bereit=BN.bereit.is_set(), quelle=str(BN.quelle.name),
                 profile=PROFILE, formate={k: v[0] for k, v in FORMATE.items()},
                 parameter=Parameter().__dict__)
 
@@ -259,4 +268,23 @@ def export(pid: str, background: BackgroundTasks, format: str = "gdb", crs: int 
 
 # ------------------------------------------------------------------ Frontend
 STATIC = Path(__file__).resolve().parent / "static"
+
+
+@app.middleware("http")
+async def _kein_cache(request, call_next):
+    """Browser sollen nach einem Update nie alte JS/CSS-Dateien verwenden."""
+    antwort = await call_next(request)
+    antwort.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return antwort
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+def startseite():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for datei in ("app.js", "style.css"):
+        html = html.replace(f'"{datei}"', f'"{datei}?v={VERSION}"')
+    return Response(html, media_type="text/html")
+
+
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
