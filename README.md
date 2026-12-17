@@ -45,13 +45,11 @@ nur die Hintergrundkarte kommt von `wmts.geo.admin.ch`.
      die Sicherheit, abweichende Werte markieren das Objekt als „unsicher“. Wird nur vorgeschlagen, wenn das Feld
      tatsächlich Strassennamen enthält.
 2. **Matching starten.** Fortschrittsbalken abwarten (LV_LOGO ca. 1–2 Min., Strassen ca. 30 s).
-3. **Prüfen:** „Nächstes Problem ▸“ (Taste **N**) springt zur nächsten Problemstelle: zuerst alle Stellen des aktuellen Objekts
-   (Anzeige „Stelle 2/5“), dann zum nächsten Objekt in der Reihenfolge der Objektliste. **Shift+N** springt direkt zum nächsten Objekt.
-   Die referenzierten Basisnetz-Kanten des gewählten Objekts sind violett; ein Klick auf eine Kante in „Zugewiesene Kanten“
-   markiert sie gelb auf der Karte und zoomt hin.
-   Die App zoomt direkt auf die erste **Problemstelle**. Links sind alle Stellen aufgelistet (Klick = hinzoomen):
-   *ohne passendes Basisnetz-Segment*, *Kantenzug unterbrochen*, *parallele Segmente*, *Attribut weicht ab*, *Segment weit entfernt*.
-   Gelb gestrichelt = mögliche Kandidaten an dieser Stelle; im Bearbeitungsmodus per Klick zuweisen.
+3. **Prüfen:** „Nächstes Problem ▸“ (Taste **N**) springt zum nächsten orangen/roten Objekt (nach Objekt-ID).
+   Auf der Karte ist jede Problemstelle ein **Punkt** (auf jeder Zoomstufe sichtbar, Mausover zeigt den Grund).
+   **Unsichere Basisnetz-Segmente** sind orange/rot mit dunklem Rand, **Lücken** ohne passendes Segment rot/orange gestrichelt,
+   mögliche **Kandidaten** gelb gestrichelt. Klick auf einen Punkt oder eine Stelle in der Liste links zoomt hin und
+   markiert die betroffenen Segmente gelb. In „Zugewiesene Kanten“ sind unsichere Zuordnungen mit ⚠ markiert.
 4. **Korrigieren:**
    - **Bearbeiten** (Taste **E**) → Basisnetz-Kanten (graue Linien, ab Zoom 13 sichtbar) anklicken.
      Lila = zugewiesen, grün gestrichelt = neu hinzugefügt. Nochmals klicken entfernt die Kante.

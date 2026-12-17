@@ -76,7 +76,8 @@ map.on("load", () => {
     paint: { "line-color": KAND_FARBE, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "line-dasharray": [1.5, 1] } });
   // referenzierte Basisnetz-Kanten des gewählten Objekts: kräftig violett, über dem Basisnetz
   map.addLayer({ id: "kanten", type: "line", source: "kanten",
-    paint: { "line-color": "#be4bdb", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 16, 10], "line-opacity": 0.9 },
+    paint: { "line-color": ["case", ["boolean", ["get", "u"], false], "#fd7e14", "#be4bdb"],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 16, 10], "line-opacity": 0.9 },
     layout: { "line-cap": "round", "line-join": "round" } });
   map.addLayer({ id: "fach", type: "line", source: "fach",
     paint: {
@@ -88,10 +89,16 @@ map.on("load", () => {
         15, ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 2, 3.5]],
       "line-opacity": ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 0.45, 0.9],
     }, layout: { "line-cap": "round", "line-join": "round" } });
-  map.addLayer({ id: "probleme", type: "line", source: "probleme",
-    paint: { "line-color": ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher],
-      "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 15, 7], "line-opacity": 0.95 },
+  // Problemstellen: unsichere Basisnetz-Kanten (kräftig, dunkler Rand) und Lücken-Abschnitte (gestrichelt)
+  const stFarbe = ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher];
+  map.addLayer({ id: "p-kante-rand", type: "line", source: "probleme", filter: ["==", ["get", "art"], "kante"],
+    paint: { "line-color": "#212529", "line-width": ["interpolate", ["linear"], ["zoom"], 9, 4, 16, 11] },
     layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "p-kante", type: "line", source: "probleme", filter: ["==", ["get", "art"], "kante"],
+    paint: { "line-color": stFarbe, "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 16, 7] },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "p-stelle", type: "line", source: "probleme", filter: ["==", ["get", "art"], "stelle"],
+    paint: { "line-color": stFarbe, "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 7], "line-dasharray": [1, 1] } });
   map.addLayer({ id: "fach-hit", type: "line", source: "fach", paint: { "line-width": 12, "line-opacity": 0 } });
   map.addLayer({ id: "bn-hit", type: "line", source: "bn", minzoom: BN_MINZOOM, paint: { "line-width": 12, "line-opacity": 0 } });
   map.addLayer({ id: "kand-hit", type: "line", source: "kand", paint: { "line-width": 12, "line-opacity": 0 } });
@@ -105,6 +112,11 @@ map.on("load", () => {
   map.addLayer({ id: "hl", type: "line", source: "hl",
     paint: { "line-color": "#ffd43b", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10] },
     layout: { "line-cap": "round", "line-join": "round" } });
+  // Problempunkte: auf jeder Zoomstufe sichtbar, anklickbar
+  map.addLayer({ id: "p-punkt", type: "circle", source: "probleme", filter: ["==", ["get", "art"], "punkt"],
+    paint: { "circle-color": ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 4, 16, 8],
+      "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
 
   ladeBasisnetz();
   init();
@@ -142,6 +154,14 @@ map.on("mouseleave", "bn-hit", () => {
   if (hoverId !== null) map.setFeatureState({ source: "bn", id: hoverId }, { hover: false });
   hoverId = null; map.getCanvas().style.cursor = "";
 });
+map.on("mouseenter", "p-punkt", () => { map.getCanvas().style.cursor = "pointer"; });
+map.on("mouseleave", "p-punkt", () => { map.getCanvas().style.cursor = ""; });
+const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+map.on("mousemove", "p-punkt", (e) => {
+  const p = e.features[0].properties;
+  tip.setLngLat(e.lngLat).setHTML(`<b>#${p.fid}</b> ${esc(p.text)}`).addTo(map);
+});
+map.on("mouseleave", "p-punkt", () => tip.remove());
 map.on("mouseenter", "kand-hit", () => { map.getCanvas().style.cursor = "pointer"; });
 map.on("mouseleave", "kand-hit", () => { map.getCanvas().style.cursor = ""; });
 map.on("mouseenter", "fach-hit", () => { if (!S.edit) map.getCanvas().style.cursor = "pointer"; });
@@ -153,6 +173,8 @@ map.on("click", async (e) => {
     if (f) await kanteUmschalten(f.properties.i ?? f.id, e.originalEvent.shiftKey);
     return;
   }
+  const pp = map.queryRenderedFeatures(e.point, { layers: ["p-punkt", "p-kante"] })[0];
+  if (pp) { await waehle(pp.properties.fid, false); zeigeStelle(pp.properties.pi, true); return; }
   const ff = map.queryRenderedFeatures(e.point, { layers: ["fach-hit"] });
   if (ff.length) { waehle(ff[0].properties.fid, false); return; }
   const fb = map.queryRenderedFeatures(e.point, { layers: ["kand-hit", "bn-hit"] })[0];
@@ -183,7 +205,7 @@ $("chkBn").addEventListener("change", () => {
 });
 $("chkFach").addEventListener("change", () => {
   const v = $("chkFach").checked ? "visible" : "none";
-  map.setLayoutProperty("fach", "visibility", v); map.setLayoutProperty("probleme", "visibility", v);
+  for (const id of ["fach", "p-kante-rand", "p-kante", "p-stelle", "p-punkt"]) map.setLayoutProperty(id, "visibility", v);
 });
 
 // ------------------------------------------------------------------ Start
@@ -264,7 +286,9 @@ function zeigeProjekt() {
 
 function setzeKartenFilter() {
   const f = ["in", ["get", "st"], ["literal", [...S.filterStatus]]];
-  map.setFilter("fach", f); map.setFilter("fach-hit", f); map.setFilter("probleme", f);
+  map.setFilter("fach", f); map.setFilter("fach-hit", f);
+  for (const [id, art] of [["p-kante-rand", "kante"], ["p-kante", "kante"], ["p-stelle", "stelle"], ["p-punkt", "punkt"]])
+    map.setFilter(id, ["all", ["==", ["get", "art"], art], f]);
 }
 
 function starteJobPoll() {
@@ -328,18 +352,11 @@ $("listeSuche").addEventListener("input", zeigeListe);
 
 const istProblem = (x) => x.st === "unsicher" || x.st === "kein_match";
 
-// N: nächste Problemstelle im Objekt, danach nächstes Objekt (Reihenfolge wie in der Liste)
-function naechstes(nurObjekt = false) {
-  const pr = S.objekt?.probleme || [];
-  if (!nurObjekt && S.objekt && !S.objekt.ergebnis.manuell && S.stelle + 1 < pr.length) {
-    zeigeStelle(S.stelle + 1, true);
-    return;
-  }
-  let l = gefilterteListe().filter(istProblem);
-  if (!l.length) l = S.liste.filter(istProblem);
+// N: nächstes unsicheres / rotes Objekt (nach Objekt-ID, wie in der ersten Version)
+function naechstes() {
+  const l = S.liste.filter(istProblem).sort((a, b) => a.fid - b.fid);
   if (!l.length) { toast("Keine offenen Probleme mehr 🎉"); return; }
-  const i = l.findIndex((x) => x.fid === S.sel);
-  const n = l[(i + 1) % l.length];
+  const n = l.find((x) => x.fid > (S.sel ?? 0)) || l[0];
   waehle(n.fid, true);
 }
 
@@ -348,6 +365,10 @@ function zeigeStelle(i, zoomen) {
   S.stelle = i;
   const p = pr[i];
   map.getSource("stelle").setData(p?.geometry ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: p.geometry, properties: {} }] } : leerFC());
+  // betroffene (unsichere) Basisnetz-Kanten dieser Stelle gelb markieren
+  const hl = (p?.betroffen || []).map((e) => S.objekt.kanten_geojson.features.find((x) => x.id === e)).filter(Boolean);
+  map.getSource("hl").setData({ type: "FeatureCollection", features: hl });
+  document.querySelectorAll("#oKanten .k").forEach((el) => el.classList.toggle("aktiv", (p?.betroffen || []).includes(+el.dataset.e)));
   document.querySelectorAll("#oProbleme .p").forEach((el) => el.classList.toggle("aktiv", +el.dataset.i === i));
   if (zoomen && p?.bbox) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 80, maxZoom: 18, duration: 400 });
   navInfo();
@@ -357,7 +378,6 @@ function navInfo() {
   const l = S.liste.filter(istProblem);
   const pr = S.objekt?.probleme || [];
   const teile = [];
-  if (S.objekt && pr.length && !S.objekt.ergebnis.manuell) teile.push(`Stelle ${S.stelle + 1}/${pr.length}`);
   teile.push(`${l.length} Objekte offen`);
   $("navInfo").textContent = teile.join(" · ");
 }
@@ -376,7 +396,7 @@ function markiereKante(e, zoomen) {
   }
 }
 
-$("btnNaechstes").addEventListener("click", (ev) => naechstes(ev.shiftKey));
+$("btnNaechstes").addEventListener("click", () => naechstes());
 
 // ------------------------------------------------------------------ Objekt
 async function waehle(fid, zoomen) {
@@ -386,12 +406,8 @@ async function waehle(fid, zoomen) {
   S.objekt = await api(`/api/projekte/${S.projekt.id}/objekte/${fid}`);
   zeigeObjekt();
   map.getSource("hl").setData(leerFC());
-  const hatStellen = (S.objekt.probleme || []).length > 0 && !S.objekt.ergebnis.manuell;
-  if (hatStellen) zeigeStelle(0, zoomen);
-  else { map.getSource("stelle").setData(leerFC()); S.stelle = 0; navInfo(); }
-  if (zoomen && hatStellen && S.objekt.probleme[0].bbox) {
-    // schon gezoomt
-  } else if (zoomen) {
+  map.getSource("stelle").setData(leerFC()); S.stelle = -1; navInfo();
+  if (zoomen) {
     const [x0, y0, x1, y1] = S.objekt.bbox;
     map.fitBounds([[x0, y0], [x1, y1]], { padding: 80, maxZoom: 17, duration: 400 });
   }
@@ -413,7 +429,7 @@ function zeigeObjekt() {
     (r.bemerkung ? `<li style="color:#495057">Bemerkung: ${esc(r.bemerkung)}</li>` : "");
   $("oProbleme").innerHTML = (o.probleme || []).map((p, i) =>
     `<div class="p ${r.status === "kein_match" ? "kein_match" : ""}" data-i="${i}" title="Klick: zur Stelle zoomen">
-      <span>${i + 1}. ${esc(p.text)}</span><span class="k">${p.kand.length ? p.kand.length + " Kand." : ""}</span></div>`).join("");
+      <span>${i + 1}. ${esc(p.text)}</span><span class="k">${[p.betroffen?.length ? "⚠ " + p.betroffen.length + " Seg." : "", p.kand.length ? p.kand.length + " Kand." : ""].filter(Boolean).join(" · ")}</span></div>`).join("");
   $("oProbleme").querySelectorAll(".p").forEach((el) => el.addEventListener("click", () => zeigeStelle(+el.dataset.i, true)));
   S.kandFeatures.clear();
   for (const f of (o.kandidaten_geojson?.features || [])) S.kandFeatures.set(f.id, f);
@@ -428,7 +444,7 @@ function zeigeObjekt() {
   $("btnAuto").classList.toggle("hidden", !r.manuell || !o.hat_auto);
   if (!S.edit) {
     map.getSource("kanten").setData(o.kanten_geojson);
-    zeigeKantenliste(o.kanten.map((k) => ({ e: k.i, f0: k.f0, f1: k.f1, oa: k.OBJEKTART, n: k.STRASSENNAME, l: k.laenge_m })));
+    zeigeKantenliste(o.kanten.map((k) => ({ e: k.i, f0: k.f0, f1: k.f1, oa: k.OBJEKTART, n: k.STRASSENNAME, l: k.laenge_m, u: k.unsicher })));
   }
 }
 
@@ -436,7 +452,7 @@ function zeigeKantenliste(ks, editierbar = false) {
   $("oKantenAnz").textContent = ks.length;
   $("oKanten").innerHTML = ks.map((k) => {
     const teil = k.f1 - k.f0 < 0.999 ? ` (${Math.round(100 * (k.f1 - k.f0))}%)` : "";
-    return `<div class="k" data-e="${k.e}"><span>${k.neu ? '<span class="neu">＋</span> ' : ""}${esc(k.oa ?? "–")}${k.n ? " · " + esc(k.n) : ""}</span>
+    return `<div class="k ${k.u ? "unsicher" : ""}" data-e="${k.e}" ${k.u ? 'title="unsichere Zuordnung (siehe Problemstellen)"' : ""}><span>${k.u ? "⚠ " : ""}${k.neu ? '<span class="neu">＋</span> ' : ""}${esc(k.oa ?? "–")}${k.n ? " · " + esc(k.n) : ""}</span>
       <span>${k.l != null ? Math.round(k.l) + " m" : ""}${teil}${editierbar ? ' <span class="x" title="entfernen">✕</span>' : ""}</span></div>`;
   }).join("") || '<div class="hinweis" style="padding:4px 6px">keine</div>';
   $("oKanten").querySelectorAll(".k").forEach((el) => {
@@ -461,7 +477,7 @@ function editStarten() {
   S.arbeit = new Map();
   for (const f of S.objekt.kanten_geojson.features) {
     const k = S.objekt.kanten.find((x) => x.i === f.id);
-    S.arbeit.set(f.id, { e: f.id, f0: k?.f0 ?? 0, f1: k?.f1 ?? 1, f, oa: k?.OBJEKTART, n: k?.STRASSENNAME, l: k?.laenge_m });
+    S.arbeit.set(f.id, { e: f.id, f0: k?.f0 ?? 0, f1: k?.f1 ?? 1, f, oa: k?.OBJEKTART, n: k?.STRASSENNAME, l: k?.laenge_m, u: k?.unsicher });
   }
   S.letzteKante = null;
   $("editModus").classList.remove("hidden"); $("editLeiste").classList.add("hidden");
@@ -532,7 +548,7 @@ async function nachAenderung(r, meldung) {
   }
   toast(meldung);
   navInfo();
-  if ($("chkWeiter").checked && meldung === "Gespeichert") naechstes(true);
+  if ($("chkWeiter").checked && meldung === "Gespeichert") naechstes();
 }
 
 $("btnEdit").addEventListener("click", editStarten);
@@ -554,7 +570,7 @@ document.addEventListener("keydown", (ev) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
   if (!S.projekt) return;
   const k = ev.key.toLowerCase();
-  if (k === "n" && !S.edit) naechstes(ev.shiftKey);
+  if (k === "n" && !S.edit) naechstes();
   else if (k === "e" && !S.edit && S.objekt) editStarten();
   else if (k === "b" && !S.edit && S.objekt) $("btnOk").click();
   else if (k === "s" && S.edit) $("btnSpeichern").click();

@@ -41,7 +41,7 @@
       <div id="pJob" class="job hidden"><div class="bar"><div id="pJobBar"></div></div><span id="pJobText"></span></div>
       <div id="pStat" class="statchips"></div>
       <div class="zeile">
-        <button id="btnNaechstes" class="primaer" title="Taste N: nächste Problemstelle (Shift+N: nächstes Objekt)">Nächstes Problem ▸</button>
+        <button id="btnNaechstes" class="primaer" title="Taste N">Nächstes Problem ▸</button>
         <span id="navInfo" class="navinfo"></span>
         <label class="check"><input type="checkbox" id="chkWeiter" checked> nach Speichern weiter</label>
       </div>
@@ -104,11 +104,13 @@
     <div id="karte"></div>
     <div class="legende">
       <div><span class="strich ok"></span>ok (sicher)</div>
-      <div><span class="strich unsicher"></span>unsichere Stelle</div>
-      <div><span class="strich kein_match"></span>Stelle ohne Match</div>
-      <div><span class="strich rest"></span>übriger Abschnitt (unsicher/rot)</div>
+      <div><span class="punkt unsicher"></span><span class="punkt kein_match"></span>Problemstelle (unsicher / kein Match)</div>
+      <div><span class="strich pkante"></span>unsicheres Basisnetz-Segment</div>
+      <div><span class="strich pstelle"></span>Lücke: kein passendes Segment</div>
+      <div><span class="strich rest"></span>Fachnetz-Objekt unsicher/rot</div>
       <div><span class="strich manuell"></span>manuell bestätigt</div>
       <div><span class="strich kante"></span>zugewiesene TNE-Kante (gewähltes Objekt)</div>
+      <div><span class="strich kante-u"></span>davon unsicher</div>
       <div><span class="strich hl"></span>markierte Kante (Klick in Liste)</div>
       <div><span class="strich stelle"></span>aktive Problemstelle</div>
       <div><span class="strich kandidat"></span>möglicher Kandidat</div>

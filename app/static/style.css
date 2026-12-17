@@ -93,3 +93,10 @@ dialog fieldset { border: 1px solid var(--rand); border-radius: 4px; }
 .probleme .p.aktiv { outline: 2px solid #212529; }
 .kantenliste .k.aktiv { background: #ffe066; }
 .strich.stelle { background: #212529; opacity: .25; height: 10px; }
+.punkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: middle; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #ced4da; }
+.punkt.unsicher { background: var(--unsicher); } .punkt.kein_match { background: var(--kein_match); margin-right: 6px; }
+.strich.pkante { background: var(--unsicher); height: 6px; box-shadow: 0 0 0 2px #212529; }
+.strich.pstelle { background: repeating-linear-gradient(90deg, var(--kein_match) 0 5px, transparent 5px 9px); height: 5px; }
+.strich.kante-u { background: #fd7e14; height: 7px; }
+.kantenliste .k.unsicher { background: #fff4e6; color: #d9480f; }
+.kantenliste .k.unsicher.aktiv, .kantenliste .k.aktiv { background: #ffe066; }

@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pyogrio
 import shapely
+import shapely.ops
 
 from .matching import Matcher, Parameter
 
@@ -206,9 +207,40 @@ class Projekt:
                 self._geojson_cache = '{"type":"FeatureCollection","features":[' + ",".join(feats) + "]}"
             return self._geojson_cache
 
-    def probleme_geojson(self) -> str:
-        """Problemstellen (Teilstücke) aller nicht manuell bearbeiteten unsicheren/roten Objekte."""
+    LUECKEN_TYPEN = ("nicht_abgedeckt", "luecke", "gesamt")
+
+    def _stellen(self, k: int, r: dict, bn) -> list[dict]:
+        """Problemstellen eines Objekts mit Teilgeometrie (LV95) und betroffenen zugewiesenen Kanten."""
         from .matching import _teile, abschnitt
+        teile = _teile(self.lv95[k])
+        if not teile:
+            return []
+        offs = np.concatenate([[0.0], np.cumsum([t.length for t in teile])[:-1]])
+        probs = r.get("probleme")
+        if probs is None:  # ältere Ergebnisse ohne Problemstellen
+            probs = [dict(a=0, b=sum(t.length for t in teile), typ="gesamt", text="; ".join(r.get("gruende", [])), kand=[])]
+        zugewiesen = [kk["e"] for kk in r.get("kanten", [])]
+        out = []
+        for pi, p in enumerate(probs):
+            sub = abschnitt(teile, offs, p["a"], p["b"])
+            if sub is None:
+                continue
+            kand = p.get("kand", [])
+            betroffen = [e for e in zugewiesen if e in kand]
+            if p["typ"] in self.LUECKEN_TYPEN and zugewiesen and p["typ"] != "gesamt":
+                d = shapely.distance(bn.geoms[zugewiesen], sub)
+                betroffen += [e for e, dd in zip(zugewiesen, d) if dd <= 2.0]
+            if sub.geom_type == "LineString":
+                punkt = sub.interpolate(0.5, normalized=True)
+            else:
+                punkt = shapely.ops.nearest_points(sub, sub.centroid)[0]
+            out.append(dict(pi=pi, typ=p["typ"], text=p.get("text"), a=p["a"], b=p["b"], sub=sub, punkt=punkt,
+                            kand=[e for e in kand if e not in zugewiesen],
+                            betroffen=list(dict.fromkeys(betroffen))))
+        return out
+
+    def probleme_geojson(self, bn) -> str:
+        """Für die Übersichtskarte: Problempunkte, unsichere Basisnetz-Kanten und Lücken-Abschnitte."""
         with self.lock:
             if getattr(self, "_probleme_cache", None) is None:
                 erg = self.meta.get("ergebnisse", {})
@@ -218,18 +250,20 @@ class Projekt:
                     st = anzeige_status(r)
                     if st not in ("unsicher", "kein_match"):
                         continue
-                    teile = _teile(self.lv95[k])
-                    if not teile:
-                        continue
-                    offs = np.concatenate([[0.0], np.cumsum([t.length for t in teile])[:-1]])
-                    probs = r.get("probleme")
-                    if probs is None:  # ältere Projekte: ganzes Objekt
-                        probs = [dict(a=0, b=sum(t.length for t in teile), typ="gesamt", text="; ".join(r.get("gruende", [])))]
-                    for pi, p in enumerate(probs):
-                        g = abschnitt(teile, offs, p["a"], p["b"])
-                        if g is not None:
-                            geoms.append(g)
-                            props.append(dict(fid=int(fid), st=st, typ=p["typ"], text=p.get("text"), pi=pi))
+                    gesehen = set()
+                    for s in self._stellen(k, r, bn):
+                        geoms.append(s["punkt"])
+                        props.append(dict(art="punkt", fid=int(fid), st=st, pi=s["pi"], typ=s["typ"], text=s["text"]))
+                        if s["typ"] in self.LUECKEN_TYPEN:
+                            geoms.append(s["sub"])
+                            props.append(dict(art="stelle", fid=int(fid), st=st, pi=s["pi"], typ=s["typ"], text=s["text"]))
+                        for e in s["betroffen"]:
+                            if e in gesehen:
+                                continue
+                            gesehen.add(e)
+                            geoms.append(bn.geoms[e])
+                            props.append(dict(art="kante", fid=int(fid), st=st, pi=s["pi"], e=int(e), typ=s["typ"],
+                                              text=s["text"]))
                 if geoms:
                     wgs = gpd.GeoSeries(geoms, crs=2056).to_crs(4326).values
                     gj = shapely.to_geojson(shapely.set_precision(np.asarray(wgs, dtype=object), 1e-7))
@@ -256,28 +290,25 @@ class Projekt:
             info.update(f0=kk["f0"], f1=kk["f1"], q=kk.get("q"), md=kk.get("md"))
             kanten.append(info)
         g = shapely.set_precision(self.gdf.to_crs(4326).geometry.values[k], 1e-7)
-        # Problemstellen + mögliche Kandidaten (nur wenn nicht manuell)
-        from .matching import _teile, abschnitt
-        probleme, kand = [], []
-        if not r.get("manuell"):
-            teile = _teile(self.lv95[k])
-            offs = np.concatenate([[0.0], np.cumsum([t.length for t in teile])[:-1]]) if teile else []
-            zugewiesen = {kk["e"] for kk in r.get("kanten", [])}
-            for p in r.get("probleme", []) or []:
-                pg = abschnitt(teile, offs, p["a"], p["b"])
-                bb, geo = None, None
-                if pg is not None:
-                    wgs = gpd.GeoSeries([pg, pg.buffer(30)], crs=2056).to_crs(4326).values
-                    bb = list(shapely.bounds(wgs[1]))
-                    geo = json.loads(shapely.to_geojson(shapely.set_precision(wgs[0], 1e-7)))
-                probleme.append(dict(typ=p["typ"], text=p.get("text"), laenge_m=round(p["b"] - p["a"]), bbox=bb,
-                                     geometry=geo, kand=p.get("kand", [])))
-                kand += [e for e in p.get("kand", []) if e not in zugewiesen]
+        # Problemstellen, betroffene (unsichere) Kanten und mögliche Kandidaten (nur wenn nicht manuell)
+        probleme, kand, unsicher = [], [], set()
+        if not r.get("manuell") and anzeige_status(r) in ("unsicher", "kein_match"):
+            for s in self._stellen(k, r, bn):
+                wgs = gpd.GeoSeries([s["sub"], s["sub"].buffer(30), s["punkt"]], crs=2056).to_crs(4326).values
+                probleme.append(dict(typ=s["typ"], text=s["text"], laenge_m=round(s["b"] - s["a"]),
+                                     bbox=list(shapely.bounds(wgs[1])),
+                                     geometry=json.loads(shapely.to_geojson(shapely.set_precision(wgs[0], 1e-7))),
+                                     punkt=list(shapely.get_coordinates(wgs[2])[0]),
+                                     kand=s["kand"], betroffen=s["betroffen"]))
+                kand += s["kand"]
+                unsicher |= set(s["betroffen"])
+        for kk in kanten:
+            kk["unsicher"] = kk["i"] in unsicher
         kand = list(dict.fromkeys(kand))
         return dict(probleme=probleme, kandidaten_geojson=kanten_geojson(bn, kand),fid=fid, attribute=attrs, ergebnis={x: r.get(x) for x in
                     ("status", "gruende", "abdeckung", "mittl_abstand", "mehrdeutig", "luecken", "konfidenz",
                      "manuell", "bemerkung")} | {"anzeige_status": anzeige_status(r) if r else "offen"},
-                    kanten=kanten, kanten_geojson=kanten_geojson(bn, [kk["e"] for kk in r.get("kanten", [])]),
+                    kanten=kanten, kanten_geojson=kanten_geojson(bn, [kk["e"] for kk in r.get("kanten", [])], unsicher),
                     bbox=list(shapely.bounds(g)), hat_auto=bool(r.get("auto")),
                     auto_status=(r.get("auto") or {}).get("status"))
 
@@ -319,12 +350,12 @@ def anzeige_status(r: dict) -> str:
     return r.get("status", "offen")
 
 
-def kanten_geojson(bn, idx) -> dict:
+def kanten_geojson(bn, idx, unsicher=()) -> dict:
     feats = []
     for e in idx:
         feats.append({"type": "Feature", "id": int(e), "geometry": json.loads(bn.geojson_geom[e]),
                       "properties": {"i": int(e), "oa": _json_wert(bn.props["OBJEKTART"][e]),
-                                     "n": _json_wert(bn.props["STRASSENNAME"][e])}})
+                                     "n": _json_wert(bn.props["STRASSENNAME"][e]), "u": int(e) in unsicher}})
     return {"type": "FeatureCollection", "features": feats}
 
 

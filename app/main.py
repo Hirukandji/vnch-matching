@@ -186,7 +186,7 @@ def fachnetz(pid: str):
 
 @app.get("/api/projekte/{pid}/probleme")
 def probleme(pid: str):
-    return Response(_pr(pid).probleme_geojson(), media_type="application/geo+json")
+    return Response(_pr(pid).probleme_geojson(BN), media_type="application/geo+json")
 
 
 @app.get("/api/projekte/{pid}/liste")
