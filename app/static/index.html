@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VNCH Matching-Korrektur</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="titel">VNCH Matching-Korrektur</div>
+  <div class="projektwahl">
+    <select id="projektSelect"><option value="">– Projekt wählen –</option></select>
+    <button id="btnNeu" class="primaer">+ Fachnetz hochladen</button>
+  </div>
+  <div id="bnStatus" class="bnstatus">Basisnetz: …</div>
+</header>
+
+<main>
+  <aside id="seite">
+    <section id="leer" class="panel">
+      <h2>Willkommen</h2>
+      <p>Lade ein Fachnetz hoch (GeoJSON, GeoPackage, gezipptes Shapefile oder gezippte File-Geodatabase).
+        Die App matcht es automatisch auf das Basisnetz und markiert unsichere Zuordnungen farbig.</p>
+      <ol>
+        <li>„+ Fachnetz hochladen“ klicken</li>
+        <li>Objekte in <b class="c-unsicher">orange</b> / <b class="c-kein_match">rot</b> prüfen</li>
+        <li>„Bearbeiten“: Basisnetz-Kanten anklicken, um sie zuzuweisen oder zu entfernen</li>
+        <li>Exportieren als File-Geodatabase, Shapefile oder GeoJSON</li>
+      </ol>
+    </section>
+
+    <section id="projektPanel" class="panel hidden">
+      <div class="zeile"><h2 id="pName"></h2><button id="btnProjektMenu" class="klein" title="Projekt-Optionen">⋯</button></div>
+      <div id="pMenu" class="hidden menu">
+        <button id="btnNeuMatchen" class="klein">Auto-Matching neu rechnen…</button>
+        <button id="btnProjektLoeschen" class="klein gefahr">Projekt löschen</button>
+      </div>
+      <div id="pJob" class="job hidden"><div class="bar"><div id="pJobBar"></div></div><span id="pJobText"></span></div>
+      <div id="pStat" class="statchips"></div>
+      <div class="zeile">
+        <button id="btnNaechstes" class="primaer" title="Taste N">Nächstes Problem ▸</button>
+        <label class="check"><input type="checkbox" id="chkWeiter" checked> nach Speichern weiter</label>
+      </div>
+      <details id="exportBox">
+        <summary>Export</summary>
+        <div class="formular">
+          <label>Format <select id="expFormat"></select></label>
+          <label>Koordinatensystem
+            <select id="expCrs"><option value="2056">LV95 (EPSG:2056)</option><option value="4326">WGS84 (EPSG:4326)</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="expRefs" checked> Referenztabelle (TNE-Kanten) mitliefern</label>
+          <button id="btnExport" class="primaer">Herunterladen</button>
+        </div>
+      </details>
+    </section>
+
+    <section id="objektPanel" class="panel hidden">
+      <div class="zeile"><h3 id="oTitel"></h3><span id="oBadge" class="badge"></span></div>
+      <ul id="oGruende" class="gruende"></ul>
+      <div id="oKennzahlen" class="kennzahlen"></div>
+      <div id="editLeiste" class="editleiste">
+        <button id="btnEdit" class="primaer" title="Taste E">Bearbeiten</button>
+        <button id="btnOk" title="Aktuelle Zuordnung unverändert als geprüft bestätigen (Taste B)">✓ Bestätigen</button>
+        <button id="btnAuto" class="klein">Auto-Match wiederherstellen</button>
+      </div>
+      <div id="editModus" class="editmodus hidden">
+        <p class="hinweis">Klicke Basisnetz-Kanten auf der Karte an, um sie hinzuzufügen oder zu entfernen.
+          <b>Shift+Klick</b> fügt alle Kanten auf dem kürzesten Weg zur zuletzt gewählten Kante hinzu.</p>
+        <input id="oBemerkung" type="text" placeholder="Bemerkung (optional)">
+        <div class="zeile">
+          <button id="btnSpeichern" class="primaer" title="Taste S">Speichern &amp; bestätigen</button>
+          <button id="btnAbbrechen" title="Esc">Abbrechen</button>
+        </div>
+        <div class="zeile">
+          <button id="btnLeeren" class="klein">Alle Kanten entfernen</button>
+          <button id="btnKeinMatch" class="klein" title="Objekt hat keine Entsprechung im Basisnetz">Als „kein Match“ bestätigen</button>
+        </div>
+      </div>
+      <h4>Zugewiesene Kanten (<span id="oKantenAnz">0</span>)</h4>
+      <div id="oKanten" class="kantenliste"></div>
+      <details><summary>Attribute Fachnetz</summary><table id="oAttr" class="attr"></table></details>
+    </section>
+
+    <section id="listePanel" class="panel hidden">
+      <h4>Objekte <select id="listeFilter">
+        <option value="probleme">unsicher + kein Match</option>
+        <option value="unsicher">nur unsicher</option>
+        <option value="kein_match">nur kein Match</option>
+        <option value="manuell">manuell bearbeitet</option>
+        <option value="ok">ok</option>
+        <option value="alle">alle</option>
+      </select></h4>
+      <input id="listeSuche" type="search" placeholder="Suchen (Name / ID)…">
+      <div id="liste" class="liste"></div>
+    </section>
+  </aside>
+
+  <div id="karteWrap">
+    <div id="karte"></div>
+    <div class="legende">
+      <div><span class="strich ok"></span>ok (sicher)</div>
+      <div><span class="strich unsicher"></span>unsicher</div>
+      <div><span class="strich kein_match"></span>kein Match</div>
+      <div><span class="strich manuell"></span>manuell bestätigt</div>
+      <div><span class="strich kante"></span>zugewiesene TNE-Kante</div>
+      <div><span class="strich bn"></span>Basisnetz (ab Zoom 13)</div>
+      <hr>
+      <label><input type="radio" name="bg" value="grau" checked> Karte grau</label>
+      <label><input type="radio" name="bg" value="luftbild"> Luftbild</label>
+      <label><input type="checkbox" id="chkBn" checked> Basisnetz</label>
+      <label><input type="checkbox" id="chkFach" checked> Fachnetz</label>
+    </div>
+    <div id="zoomHinweis" class="zoomhinweis hidden">Zum Anzeigen/Bearbeiten des Basisnetzes näher heranzoomen</div>
+    <div id="toast" class="toast hidden"></div>
+  </div>
+</main>
+
+<dialog id="dlgUpload">
+  <form method="dialog" id="frmUpload">
+    <h2>Fachnetz hochladen</h2>
+    <label>Datei (GeoJSON, GPKG, ZIP mit Shapefile oder .gdb)
+      <input type="file" id="upDatei" accept=".json,.geojson,.gpkg,.zip" required></label>
+    <div id="upSchritt2" class="hidden">
+      <label>Layer <select id="upLayer"></select></label>
+      <label>Projektname <input type="text" id="upName" required></label>
+      <label>Netz-Typ (Attribut-Profil)
+        <select id="upProfil"></select></label>
+      <div class="zweispaltig">
+        <label>Suchtoleranz [m] <input type="number" id="upToleranz" value="15" min="2" max="100" step="1"></label>
+        <label>Max. Winkel [°] <input type="number" id="upWinkel" value="35" min="5" max="90" step="5"></label>
+      </div>
+      <label>Bezeichnungsfeld (Anzeige) <select id="upLabel"></select></label>
+      <fieldset>
+        <legend>Attributvergleich Fachnetz ↔ TLM (optional)</legend>
+        <p class="hinweis">Gleiche Werte erhöhen die Sicherheit, abweichende Werte werden als „unsicher“ markiert.</p>
+        <div id="upZuordnungen"></div>
+        <button type="button" id="upZuAdd" class="klein">+ Vergleich hinzufügen</button>
+      </fieldset>
+    </div>
+    <div id="upFehler" class="fehler"></div>
+    <div class="zeile rechts">
+      <button type="button" id="upAbbrechen">Abbrechen</button>
+      <button type="button" id="upStart" class="primaer" disabled>Matching starten</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgNeuMatchen">
+  <form method="dialog">
+    <h2>Auto-Matching neu rechnen</h2>
+    <p class="hinweis">Manuell bestätigte Objekte bleiben unverändert.</p>
+    <label>Netz-Typ <select id="nmProfil"></select></label>
+    <div class="zweispaltig">
+      <label>Suchtoleranz [m] <input type="number" id="nmToleranz" min="2" max="100" step="1"></label>
+      <label>Max. Winkel [°] <input type="number" id="nmWinkel" min="5" max="90" step="5"></label>
+    </div>
+    <div class="zeile rechts">
+      <button value="abbrechen">Abbrechen</button>
+      <button id="nmStart" value="ok" class="primaer">Neu rechnen</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

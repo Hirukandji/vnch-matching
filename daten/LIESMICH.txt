@@ -1,0 +1,6 @@
+Hier das Basisnetz ablegen, z.B. bn_edge_spatialJoin_TLM_KTZH.json
+(Dateiname muss mit "bn" beginnen; .json, .geojson oder .gpkg).
+
+Die App legt hier automatisch an:
+  cache/     schneller Zwischenspeicher des Basisnetzes (darf gelöscht werden)
+  projekte/  Ihre hochgeladenen Fachnetze und alle manuellen Korrekturen

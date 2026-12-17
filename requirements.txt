@@ -1,0 +1,11 @@
+# VNCH Matching-Korrektur – Python >= 3.10
+geopandas>=1.0
+pyogrio>=0.9        # bringt GDAL mit (File-Geodatabase lesen/schreiben, Shapefile, GPKG)
+shapely>=2.0
+pyproj>=3.6
+pyarrow>=15
+pandas>=2.0
+numpy>=1.26
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9

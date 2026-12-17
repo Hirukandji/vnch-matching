@@ -1,0 +1,6 @@
+# Daten nie ins Git (Basisnetz > 100 MB, Projekte enthalten Fachdaten)
+daten/*
+!daten/LIESMICH.txt
+.venv/
+__pycache__/
+*.pyc
