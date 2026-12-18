@@ -1,7 +1,7 @@
 /* VNCH Matching-Korrektur – Frontend (MapLibre GL, ohne Build-Schritt) */
 "use strict";
 
-const APP_VERSION = "2026-12-18.1";
+const APP_VERSION = "2026-12-18.2";
 
 // Fehler sichtbar machen statt still zu scheitern
 function zeigeFehler(text, info = false) {
@@ -108,6 +108,10 @@ map.on("load", () => {
         15, ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 2, 3.5]],
       "line-opacity": ["case", ["in", ["get", "st"], ["literal", ["unsicher", "kein_match"]]], 0.45, 0.9],
     }, layout: { "line-cap": "round", "line-join": "round" } });
+  // ausgewähltes Fachnetz-Objekt: fluoreszierend grüner Rand um den Schatten (Verlauf klar sichtbar)
+  map.addLayer({ id: "fach-sel-rand", type: "line", source: "fach", filter: ["==", ["get", "fid"], -1],
+    paint: { "line-color": "#39ff14", "line-width": 2.5, "line-gap-width": 14, "line-opacity": 0.95 },
+    layout: { "line-cap": "round", "line-join": "round" } });
   // Problemstellen: unsichere Basisnetz-Kanten (kräftig, dunkler Rand) und Lücken-Abschnitte (gestrichelt)
   const stFarbe = ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher];
   map.addLayer({ id: "p-kante-rand", type: "line", source: "probleme", filter: ["==", ["get", "art"], "kante"],
@@ -131,6 +135,29 @@ map.on("load", () => {
   map.addLayer({ id: "hl", type: "line", source: "hl",
     paint: { "line-color": "#ffd43b", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10] },
     layout: { "line-cap": "round", "line-join": "round" } });
+  // Korrekturmeldungen (gespeichert) und Meldung in Arbeit
+  map.addSource("meld", { type: "geojson", data: leerFC() });
+  map.addSource("meldA", { type: "geojson", data: leerFC() });
+  map.addLayer({ id: "meld-flaeche", type: "fill", source: "meld", filter: ["==", ["get", "art"], "perimeter"],
+    paint: { "fill-color": "#d6336c", "fill-opacity": 0.07 } });
+  map.addLayer({ id: "meld-peri", type: "line", source: "meld", filter: ["==", ["get", "art"], "perimeter"],
+    paint: { "line-color": "#d6336c", "line-width": 2, "line-dasharray": [3, 2] } });
+  map.addLayer({ id: "meld-linie", type: "line", source: "meld", filter: ["==", ["get", "art"], "linie"],
+    paint: { "line-color": "#d6336c", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "line-opacity": 0.85 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "meld-hit", type: "line", source: "meld", paint: { "line-width": 12, "line-opacity": 0 } });
+  map.addLayer({ id: "meldA-flaeche", type: "fill", source: "meldA", filter: ["==", ["get", "art"], "perimeter"],
+    paint: { "fill-color": "#d6336c", "fill-opacity": 0.12 } });
+  map.addLayer({ id: "meldA-fach", type: "line", source: "meldA", filter: ["==", ["get", "art"], "fach"],
+    paint: { "line-color": "#f783ac", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 12], "line-opacity": 0.7 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "meldA-linie", type: "line", source: "meldA",
+    filter: ["in", ["get", "art"], ["literal", ["perimeter", "peri-offen", "linie", "gummi"]]],
+    paint: { "line-color": "#d6336c", "line-width": ["match", ["get", "art"], "linie", 4, 2.5],
+      "line-dasharray": ["match", ["get", "art"], "linie", ["literal", [1, 0]], ["literal", [2, 1.5]]] },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "meldA-punkt", type: "circle", source: "meldA", filter: ["==", ["get", "art"], "punkt"],
+    paint: { "circle-color": "#fff", "circle-radius": 4.5, "circle-stroke-color": "#d6336c", "circle-stroke-width": 2 } });
   // Problempunkte: auf jeder Zoomstufe sichtbar, anklickbar
   map.addLayer({ id: "p-punkt", type: "circle", source: "probleme", filter: ["==", ["get", "art"], "punkt"],
     paint: { "circle-color": ["match", ["get", "st"], "kein_match", FARBEN.kein_match, FARBEN.unsicher],
@@ -187,6 +214,7 @@ map.on("mouseenter", "fach-hit", () => { if (!S.edit) map.getCanvas().style.curs
 map.on("mouseleave", "fach-hit", () => { if (!S.edit) map.getCanvas().style.cursor = ""; });
 
 map.on("click", async (e) => {
+  if (S.meld) { meldKlick(e); return; }
   if (S.edit) {
     const f = map.queryRenderedFeatures(e.point, { layers: ["bn-hit", "kand-hit"] })[0];
     if (f) await kanteUmschalten(f.properties.i ?? f.id, e.originalEvent.shiftKey);
@@ -196,7 +224,9 @@ map.on("click", async (e) => {
   if (pp) { await waehle(pp.properties.fid, false); zeigeStelle(pp.properties.pi, true); return; }
   const ff = map.queryRenderedFeatures(e.point, { layers: ["fach-hit"] });
   if (ff.length) { waehle(ff[0].properties.fid, false); return; }
+  const fm = map.queryRenderedFeatures(e.point, { layers: ["meld-hit", "meld-flaeche"] })[0];
   const fb = map.queryRenderedFeatures(e.point, { layers: ["kand-hit", "bn-hit"] })[0];
+  if (fm && !fb) { meldungPopup(fm.properties.mid, e.lngLat); return; }
   if (fb) {
     const ei = fb.properties.i ?? fb.id;
     if (S.objekt && S.objekt.kanten.some((k) => k.i === ei)) markiereKante(ei, false);
@@ -227,6 +257,11 @@ $("chkFach").addEventListener("change", () => {
   for (const id of ["fach", "p-kante-rand", "p-kante", "p-stelle", "p-punkt"]) map.setLayoutProperty(id, "visibility", v);
 });
 
+$("chkMeld").addEventListener("change", () => {
+  const v = $("chkMeld").checked ? "visible" : "none";
+  for (const id of ["meld-flaeche", "meld-peri", "meld-linie", "meld-hit"]) map.setLayoutProperty(id, "visibility", v);
+});
+
 // ------------------------------------------------------------------ Start
 async function init() {
   try {
@@ -251,7 +286,9 @@ async function init() {
     }, 1500);
   }
   const sel = $("expFormat");
-  for (const [k, v] of Object.entries(S.status.formate)) sel.add(new Option(v, k));
+  for (const [k, v] of Object.entries(S.status.formate)) { sel.add(new Option(v, k)); $("meldFormat").add(new Option(v, k)); }
+  for (const [k, v] of Object.entries(S.status.meldung_typen || {})) $("meldTyp").add(new Option(v, k));
+  ladeMeldungen();
   for (const id of ["upProfil", "nmProfil"]) for (const [k, v] of Object.entries(S.status.profile)) $(id).add(new Option(v, k));
   await ladeProjektliste();
   const letzte = localStorage.getItem("vnch_projekt");
@@ -463,6 +500,7 @@ async function waehle(fid, zoomen) {
   if (S.edit && fid !== S.sel) { if (!confirm("Ungespeicherte Änderungen verwerfen?")) return; editBeenden(); }
   S.sel = fid;
   map.setFilter("fach-sel", ["==", ["get", "fid"], fid]);
+  map.setFilter("fach-sel-rand", ["==", ["get", "fid"], fid]);
   S.objekt = await api(`/api/projekte/${S.projekt.id}/objekte/${fid}`);
   zeigeObjekt();
   zeigeStelle(-1, false);  // alle Problemstellen des Objekts einfärben
@@ -626,6 +664,7 @@ $("btnAuto").addEventListener("click", async () => {
 
 document.addEventListener("keydown", (ev) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
+  if (S.meld) { meldTaste(ev); return; }
   if (!S.projekt) return;
   const k = ev.key.toLowerCase();
   if (k === "n" && !S.edit) naechstes();
@@ -753,4 +792,249 @@ $("upStart").addEventListener("click", async () => {
     $("projektSelect").value = p.id;
     oeffneProjekt(p.id);
   } catch (e) { $("upFehler").textContent = e.message; $("upStart").disabled = false; }
+});
+
+// ------------------------------------------------------------------ Koordinaten kopieren (Rechtsklick)
+async function kopieren(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta);
+    ta.select(); document.execCommand("copy"); ta.remove();
+  }
+  toast("Kopiert: " + text);
+}
+const tausender = (x) => x.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+let kopPopup = null;
+map.on("contextmenu", async (e) => {
+  e.originalEvent?.preventDefault();
+  const { lng, lat } = e.lngLat;
+  let k;
+  try { k = await api(`/api/koordinate?lon=${lng}&lat=${lat}`); }
+  catch (ex) { zeigeFehler("Koordinaten konnten nicht berechnet werden: " + ex.message); return; }
+  const lv = `${k.e.toFixed(2)}, ${k.n.toFixed(2)}`;
+  const wgs = `${k.lat.toFixed(7)}, ${k.lon.toFixed(7)}`;
+  const html = `<div class="kopmenu"><b>Koordinaten</b>
+    <div class="r"><span>LV95<br><code>E ${tausender(k.e)}<br>N ${tausender(k.n)}</code></span><button class="klein" data-t="${lv}">Kopieren</button></div>
+    <div class="r"><span>WGS84 (Breite, Länge)<br><code>${wgs}</code></span><button class="klein" data-t="${wgs}">Kopieren</button></div></div>`;
+  kopPopup?.remove();
+  kopPopup = new maplibregl.Popup({ closeButton: true, maxWidth: "300px" }).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  kopPopup.getElement().querySelectorAll("button[data-t]").forEach((b) =>
+    b.addEventListener("click", () => { kopieren(b.dataset.t); kopPopup.remove(); }));
+});
+
+// ------------------------------------------------------------------ Korrekturmeldungen
+S.meldungen = [];
+async function ladeMeldungen() {
+  try {
+    const r = await api("/api/meldungen");
+    S.meldungen = r.liste;
+    map.getSource("meld")?.setData(r.karte);
+    zeigeMeldungsliste();
+  } catch (e) { zeigeFehler("Korrekturmeldungen konnten nicht geladen werden: " + e.message); }
+}
+function typText(t) { return (S.status?.meldung_typen || {})[t] || t; }
+function zeigeMeldungsliste() {
+  $("meldAnz").textContent = S.meldungen.length;
+  $("meldListe").innerHTML = S.meldungen.length ? S.meldungen.slice().reverse().map((m) =>
+    `<div class="e m" data-mid="${m.id}" title="Klick: auf der Karte zeigen">
+      <span class="typ">${esc(typText(m.typ))}</span>
+      <span class="gr">${esc(m.erstellt)} · ${m.linien.length} Linie(n)${m.bemerkung ? " · " + esc(m.bemerkung) : ""}</span>
+      <span class="x" data-del="${m.id}" title="Meldung löschen">✕</span></div>`).join("")
+    : '<div class="hinweis" style="padding:4px 6px">Noch keine Meldungen. Oben „⚑ Korrektur melden“ klicken.</div>';
+}
+$("meldListe").addEventListener("click", async (ev) => {
+  const del = ev.target.dataset.del;
+  if (del) {
+    if (!confirm("Diese Korrekturmeldung löschen?")) return;
+    await api(`/api/meldungen/${del}`, { method: "DELETE" });
+    await ladeMeldungen(); return;
+  }
+  const el = ev.target.closest(".m"); if (!el) return;
+  const m = S.meldungen.find((x) => x.id === el.dataset.mid); if (!m) return;
+  const b = new maplibregl.LngLatBounds();
+  const geoms = [m.perimeter, ...m.linien.map((l) => l.geometry)].filter(Boolean);
+  for (const g of geoms) for (const c of (g.type === "Polygon" ? g.coordinates[0] : g.coordinates)) b.extend(c);
+  if (!b.isEmpty()) map.fitBounds(b, { padding: 80, maxZoom: 18, duration: 400 });
+  meldungPopup(m.id, b.getCenter());
+});
+function meldungPopup(mid, lngLat) {
+  const m = S.meldungen.find((x) => x.id === mid); if (!m) return;
+  new maplibregl.Popup().setLngLat(lngLat).setHTML(
+    `<b>⚑ ${esc(typText(m.typ))}</b><table class="attr">
+      <tr><td>Datum</td><td>${esc(m.erstellt)}</td></tr>
+      <tr><td>Bemerkung</td><td>${esc(m.bemerkung)}</td></tr>
+      <tr><td>Projekt</td><td>${esc(m.projekt)}</td></tr>
+      <tr><td>Linien</td><td>${m.linien.map((l) => `${l.nr}: ${l.quelle === "fachnetz" ? "Fachnetz " + esc(l.fn_name ?? l.fn_fid) : "gezeichnet"} (${l.laenge_m} m)`).join("<br>") || "–"}</td></tr>
+    </table>`).addTo(map);
+}
+$("meldExport").addEventListener("click", () => {
+  if (!S.meldungen.length) { toast("Noch keine Korrekturmeldungen erfasst"); return; }
+  toast("Export wird erstellt…", 4000);
+  window.location.href = `/api/meldungen/export?format=${$("meldFormat").value}&crs=${$("meldCrs").value}`;
+});
+
+// --- Erfassen
+function meldStarten() {
+  if (S.meld) return;
+  if (S.edit) { editBeenden(); zeigeObjekt(); }
+  S.meld = { schritt: 1, peri: [], periZu: false, wz: "zeichnen", linien: [], akt: [], fach: new Map(), maus: null };
+  map.doubleClickZoom.disable();
+  map.getCanvas().style.cursor = "crosshair";
+  $("meldPanel").classList.remove("hidden"); $("btnMelden").classList.add("aktiv");
+  $("meldBemerkung").value = "";
+  $("seite").scrollTop = 0;
+  meldAnzeigen();
+}
+function meldBeenden() {
+  S.meld = null;
+  map.doubleClickZoom.enable();
+  map.getCanvas().style.cursor = "";
+  map.getSource("meldA").setData(leerFC());
+  $("meldPanel").classList.add("hidden"); $("btnMelden").classList.remove("aktiv");
+}
+function meldAnzeigen() {
+  const m = S.meld; if (!m) return;
+  $("meldSchritt").textContent = m.schritt === 1 ? "Schritt 1/2" : "Schritt 2/2";
+  $("meldS1").classList.toggle("hidden", m.schritt !== 1);
+  $("meldS2").classList.toggle("hidden", m.schritt !== 2);
+  $("meldWzZeichnen").classList.toggle("aktiv", m.wz === "zeichnen");
+  $("meldWzFach").classList.toggle("aktiv", m.wz === "fach");
+  $("meldWzHinweis").innerHTML = m.wz === "zeichnen"
+    ? "Punkte anklicken (rastet auf Stützpunkte von Basis-/Fachnetz ein). <b>Doppelklick</b> oder <b>Enter</b> beendet die Linie, <b>Rücktaste</b> entfernt den letzten Punkt, <b>Esc</b> verwirft die Linie."
+    : (S.projekt ? "Fachnetz-Objekte auf der Karte anklicken (nochmals klicken = abwählen)." + (m.periZu ? " Sie werden auf den Perimeter zugeschnitten." : "")
+                 : "Zuerst oben ein Projekt öffnen, damit Fachnetz-Objekte gewählt werden können.");
+  const zeilen = [
+    ...m.linien.map((l, i) => `<div class="k"><span>✎ Gezeichnete Linie ${i + 1} (${l.length} Punkte)</span><span class="x" data-l="${i}">✕</span></div>`),
+    ...[...m.fach.entries()].map(([fid, f]) => `<div class="k"><span>⇢ Fachnetz ${esc(f.properties.lb ?? fid)}</span><span class="x" data-f="${fid}">✕</span></div>`),
+  ];
+  $("meldLinien").innerHTML = zeilen.join("") || '<div class="hinweis" style="padding:4px 6px">Noch keine Linien – optional, der Perimeter allein genügt auch.</div>';
+  // Karte
+  const feats = [];
+  const P = (art, geom) => feats.push({ type: "Feature", properties: { art }, geometry: geom });
+  if (m.peri.length) {
+    if (m.periZu) { P("perimeter", { type: "Polygon", coordinates: [[...m.peri, m.peri[0]]] }); }
+    else {
+      if (m.peri.length >= 2) P("peri-offen", { type: "LineString", coordinates: m.peri });
+      for (const c of m.peri) P("punkt", { type: "Point", coordinates: c });
+    }
+  }
+  for (const f of m.fach.values()) P("fach", f.geometry);
+  for (const l of m.linien) P("linie", { type: "LineString", coordinates: l });
+  if (m.akt.length) {
+    if (m.akt.length >= 2) P("linie", { type: "LineString", coordinates: m.akt });
+    for (const c of m.akt) P("punkt", { type: "Point", coordinates: c });
+  }
+  const letzter = m.schritt === 1 && !m.periZu ? m.peri.at(-1) : (m.wz === "zeichnen" ? m.akt.at(-1) : null);
+  if (letzter && m.maus) P("gummi", { type: "LineString", coordinates: [letzter, m.maus] });
+  map.getSource("meldA").setData({ type: "FeatureCollection", features: feats });
+}
+function pixAbst(a, b) { const p = map.project(a), q = map.project(b); return Math.hypot(p.x - q.x, p.y - q.y); }
+function fang(e) {
+  // auf nächsten Stützpunkt von Basis-/Fachnetz in 12 px einrasten
+  const r = 12, pt = e.point;
+  const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers: ["bn-hit", "fach-hit"] });
+  let best = null, bd = r;
+  for (const f of fs) {
+    const g = f.geometry;
+    const linien = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+    for (const l of linien) for (const c of l) {
+      const p = map.project(c); const d = Math.hypot(p.x - pt.x, p.y - pt.y);
+      if (d < bd) { bd = d; best = c; }
+    }
+  }
+  return best ? [best[0], best[1]] : [e.lngLat.lng, e.lngLat.lat];
+}
+function meldKlick(e) {
+  const m = S.meld;
+  if (m.schritt === 1) {
+    const c = [e.lngLat.lng, e.lngLat.lat];
+    if (m.peri.length >= 3 && pixAbst(c, m.peri[0]) < 10) { periSchliessen(); return; }
+    if (m.peri.length && pixAbst(c, m.peri.at(-1)) < 4) return;  // Doppelklick-Duplikat
+    m.peri.push(c); meldAnzeigen(); return;
+  }
+  if (m.wz === "zeichnen") {
+    const c = fang(e);
+    if (m.akt.length && pixAbst(c, m.akt.at(-1)) < 4) return;
+    m.akt.push(c); meldAnzeigen(); return;
+  }
+  // Fachnetz-Objekt wählen/abwählen
+  const f = map.queryRenderedFeatures(e.point, { layers: ["fach-hit"] })[0];
+  if (!f || !S.projekt) return;
+  const fid = f.properties.fid;
+  if (m.fach.has(fid)) m.fach.delete(fid);
+  else {
+    const voll = S.fachFC?.features.find((x) => x.properties.fid === fid);
+    m.fach.set(fid, voll || { geometry: f.geometry, properties: f.properties });
+  }
+  meldAnzeigen();
+}
+function periSchliessen() {
+  const m = S.meld;
+  if (m.peri.length < 3) { toast("Mindestens 3 Punkte für einen Perimeter"); return; }
+  m.periZu = true; m.schritt = 2; meldAnzeigen();
+}
+function linieAbschliessen() {
+  const m = S.meld;
+  if (m.akt.length >= 2) m.linien.push(m.akt);
+  else if (m.akt.length) toast("Eine Linie braucht mindestens 2 Punkte");
+  m.akt = []; meldAnzeigen();
+}
+map.on("dblclick", (e) => {
+  if (!S.meld) return;
+  e.preventDefault();
+  if (S.meld.schritt === 1) periSchliessen();
+  else if (S.meld.wz === "zeichnen") linieAbschliessen();
+});
+map.on("mousemove", (e) => {
+  if (!S.meld) return;
+  S.meld.maus = [e.lngLat.lng, e.lngLat.lat];
+  if (S.meld.schritt === 1 ? S.meld.peri.length && !S.meld.periZu : S.meld.wz === "zeichnen" && S.meld.akt.length) meldAnzeigen();
+});
+function meldTaste(ev) {
+  const m = S.meld; const k = ev.key;
+  if (k === "Backspace") {
+    ev.preventDefault();
+    if (m.schritt === 1) m.peri.pop(); else if (m.akt.length) m.akt.pop();
+    meldAnzeigen();
+  } else if (k === "Enter") {
+    if (m.schritt === 1) periSchliessen(); else if (m.wz === "zeichnen") linieAbschliessen();
+  } else if (k === "Escape") {
+    if (m.akt.length) { m.akt = []; meldAnzeigen(); }
+    else if (m.schritt === 1 && m.peri.length) { m.peri = []; meldAnzeigen(); }
+  }
+}
+$("btnMelden").addEventListener("click", () => (S.meld ? null : meldStarten()));
+$("meldAbbrechen").addEventListener("click", () => {
+  const m = S.meld;
+  if (m && (m.peri.length || m.linien.length || m.fach.size) && !confirm("Erfassung verwerfen?")) return;
+  meldBeenden();
+});
+$("meldOhnePeri").addEventListener("click", () => { S.meld.peri = []; S.meld.periZu = false; S.meld.schritt = 2; meldAnzeigen(); });
+$("meldPeriNeu").addEventListener("click", () => { S.meld.peri = []; S.meld.periZu = false; S.meld.schritt = 1; meldAnzeigen(); });
+$("meldWzZeichnen").addEventListener("click", () => { S.meld.wz = "zeichnen"; meldAnzeigen(); });
+$("meldWzFach").addEventListener("click", () => { linieAbschliessen(); S.meld.wz = "fach"; meldAnzeigen(); });
+$("meldLinien").addEventListener("click", (ev) => {
+  const d = ev.target.dataset;
+  if (d.l !== undefined) S.meld.linien.splice(+d.l, 1);
+  else if (d.f !== undefined) S.meld.fach.delete(+d.f);
+  else return;
+  meldAnzeigen();
+});
+$("meldSpeichern").addEventListener("click", async () => {
+  const m = S.meld;
+  if (m.akt.length >= 2) linieAbschliessen();
+  if (!m.periZu && !m.linien.length && !m.fach.size) { toast("Bitte einen Perimeter oder mindestens eine Linie erfassen"); return; }
+  try {
+    await api("/api/meldungen", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        typ: $("meldTyp").value, bemerkung: $("meldBemerkung").value,
+        perimeter: m.periZu ? [...m.peri, m.peri[0]] : null,
+        linien: m.linien,
+        fachnetz: [...m.fach.keys()].map((fid) => ({ pid: S.projekt?.id, fid })),
+        projekt_name: S.projekt?.name || null }) });
+  } catch (e) { zeigeFehler("Meldung konnte nicht gespeichert werden: " + e.message); return; }
+  meldBeenden();
+  await ladeMeldungen();
+  $("meldBox").open = true;
+  toast("Korrekturmeldung gespeichert");
 });

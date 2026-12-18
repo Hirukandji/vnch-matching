@@ -60,6 +60,22 @@ nur die Hintergrundkarte kommt von `wmts.geo.admin.ch`.
    - **Auto-Match wiederherstellen**: macht eine manuelle Korrektur rückgängig.
 5. Alles wird sofort gespeichert (`daten/projekte/`). Sie können die App jederzeit schliessen und später weiterarbeiten.
 6. **Export** (aufklappen) → Format + Koordinatensystem → *Herunterladen*.
+7. **Koordinaten kopieren:** Rechtsklick in die Karte → LV95 (`2683303.89, 1247925.63`) oder WGS84
+   (`47.3769000, 8.5417000`) mit *Kopieren* in die Zwischenablage übernehmen.
+8. **Korrektur melden** (Basisnetz fehlt / nicht aktuell / ungenau):
+   1. Oben **⚑ Korrektur melden** klicken.
+   2. **Perimeter** zeichnen: Ecken anklicken, **Doppelklick** (oder Klick auf den ersten Punkt) schliesst ihn.
+      *Ohne Perimeter weiter* ist auch möglich.
+   3. **Linien erfassen** (beliebig kombinierbar):
+      - *✎ Linie zeichnen*: Punkte anklicken (rastet auf Stützpunkte von Basis-/Fachnetz ein),
+        **Doppelklick**/**Enter** beendet die Linie, **Rücktaste** löscht den letzten Punkt, **Esc** verwirft sie.
+      - *⇢ Fachnetz-Abschnitte wählen*: Fachnetz-Objekte anklicken; sie werden auf den Perimeter zugeschnitten
+        und als einfache Linien gespeichert.
+   4. Art der Korrektur + Bemerkung → **Meldung speichern**.
+   5. Links unten unter **⚑ Korrekturmeldungen** stehen alle Meldungen (projektübergreifend, gespeichert in
+      `daten/meldungen/`). **Alle Meldungen exportieren** erzeugt z. B. eine File-Geodatabase mit den Layern
+      `korrektur_perimeter` (Polygon) und `korrektur_linien` (Linie; Felder `MELD_ID`, `TYP`, `BEMERKUNG`, `DATUM`,
+      `PROJEKT`, `LIN_NR`, `QUELLE` gezeichnet/fachnetz, `FN_FID`, `FN_NAME`, `LAENGE_M`) für den Basisnetz-Ersteller.
 
 ### Inhalt des Exports
 
@@ -149,7 +165,8 @@ git push -u origin main
 
 Die Python-Umgebung (`.venv`) und Ihre Daten (`daten/`) bleiben erhalten, nur der Ordner `app` wird ersetzt.
 
-1. App beenden (schwarzes Fenster schliessen).
+1. App beenden (schwarzes Fenster schliessen). Ab Version 2026-12-18 beendet eine neu gestartete App eine noch
+   laufende ältere Instanz automatisch.
 2. Neue Version holen:
    - **ZIP:** neues ZIP entpacken und nur den Ordner `app` (sowie `README.md`) in Ihren bestehenden `vnch-matching`-Ordner kopieren, vorhandene Dateien ersetzen.
    - **GitHub Desktop:** *Fetch origin* → *Pull origin*.
@@ -182,6 +199,7 @@ vnch-matching/
 │  ├─ matching.py    automatisches Matching und Bewertung
 │  ├─ projekte.py    Upload, Projekte, Speicherung der Korrekturen
 │  ├─ export.py      Export GDB / SHP / GeoJSON / GPKG
+│  ├─ meldungen.py   Korrekturmeldungen an den Basisnetz-Ersteller
 │  └─ static/        Weboberfläche (HTML/JS/CSS, MapLibre GL lokal eingebunden)
 ├─ daten/            Basisnetz + Cache + Projekte (nicht in Git)
 ├─ requirements.txt

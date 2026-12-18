@@ -14,6 +14,7 @@
   <div class="projektwahl">
     <select id="projektSelect"><option value="">– Projekt wählen –</option></select>
     <button id="btnNeu" class="primaer">+ Fachnetz hochladen</button>
+    <button id="btnMelden" class="melden" title="Stelle erfassen, an der das Basisnetz fehlt oder nicht aktuell ist">⚑ Korrektur melden</button>
   </div>
   <div id="bnStatus" class="bnstatus">Basisnetz: …</div>
 </header>
@@ -21,6 +22,31 @@
 
 <main>
   <aside id="seite">
+    <section id="meldPanel" class="panel meldpanel hidden">
+      <div class="zeile"><h3>⚑ Korrektur melden</h3><span id="meldSchritt" class="badge meld"></span></div>
+      <div id="meldS1">
+        <p class="hinweis"><b>1. Perimeter zeichnen:</b> Ecken auf der Karte anklicken.
+          <b>Doppelklick</b> oder Klick auf den ersten Punkt schliesst den Perimeter. <b>Rücktaste</b> entfernt den letzten Punkt.</p>
+        <div class="zeile"><button id="meldOhnePeri" class="klein">Ohne Perimeter weiter</button></div>
+      </div>
+      <div id="meldS2" class="hidden">
+        <p class="hinweis"><b>2. Linien erfassen</b> (beliebig kombinierbar):</p>
+        <div class="werkzeuge">
+          <button id="meldWzZeichnen" class="wz aktiv" title="Punkte anklicken, Doppelklick oder Enter beendet die Linie. Rasten auf Basisnetz-/Fachnetz-Stützpunkte.">✎ Linie zeichnen</button>
+          <button id="meldWzFach" class="wz" title="Fachnetz-Objekte anklicken; sie werden auf den Perimeter zugeschnitten">⇢ Fachnetz-Abschnitte wählen</button>
+        </div>
+        <p id="meldWzHinweis" class="hinweis"></p>
+        <div id="meldLinien" class="kantenliste"></div>
+        <label>Art der Korrektur <select id="meldTyp"></select></label>
+        <input id="meldBemerkung" type="text" placeholder="Bemerkung für den Basisnetz-Ersteller">
+        <div class="zeile">
+          <button id="meldSpeichern" class="primaer">Meldung speichern</button>
+          <button id="meldPeriNeu" class="klein">Perimeter neu zeichnen</button>
+        </div>
+      </div>
+      <div class="zeile rechts"><button id="meldAbbrechen" class="klein">Abbrechen</button></div>
+    </section>
+
     <section id="leer" class="panel">
       <h2>Willkommen</h2>
       <p>Lade ein Fachnetz hoch (GeoJSON, GeoPackage, gezipptes Shapefile oder gezippte File-Geodatabase).
@@ -99,6 +125,21 @@
       <input id="listeSuche" type="search" placeholder="Suchen (Name / ID)…">
       <div id="liste" class="liste"></div>
     </section>
+
+    <section id="meldListePanel" class="panel">
+      <details id="meldBox">
+        <summary>⚑ Korrekturmeldungen (<span id="meldAnz">0</span>)</summary>
+        <p class="hinweis">Gespeicherte Stellen, an denen das Basisnetz fehlt oder nicht aktuell ist (projektübergreifend).</p>
+        <div id="meldListe" class="liste"></div>
+        <div class="formular">
+          <label>Format <select id="meldFormat"></select></label>
+          <label>Koordinatensystem
+            <select id="meldCrs"><option value="2056">LV95 (EPSG:2056)</option><option value="4326">WGS84 (EPSG:4326)</option></select>
+          </label>
+          <button id="meldExport" class="primaer">Alle Meldungen exportieren</button>
+        </div>
+      </details>
+    </section>
   </aside>
 
   <div id="karteWrap">
@@ -116,12 +157,16 @@
       <div><span class="strich stelle"></span>Problemstellen des gewählten Objekts</div>
       <div><span class="strich kandidat"></span>möglicher Kandidat</div>
       <div><span class="strich bn"></span>Basisnetz (ab Zoom 13)</div>
+      <div><span class="strich sel"></span>ausgewähltes Fachnetz-Objekt</div>
+      <div><span class="strich meld"></span>Korrekturmeldung</div>
       <hr>
       <label><input type="radio" name="bg" value="grau" checked> Karte grau</label>
       <label><input type="radio" name="bg" value="luftbild"> Luftbild</label>
       <label><input type="radio" name="bg" value="leer"> Kein Hintergrund</label>
       <label><input type="checkbox" id="chkBn" checked> Basisnetz</label>
       <label><input type="checkbox" id="chkFach" checked> Fachnetz</label>
+      <label><input type="checkbox" id="chkMeld" checked> Korrekturmeldungen</label>
+      <div class="hinweis">Rechtsklick: Koordinaten kopieren</div>
     </div>
     <div id="zoomHinweis" class="zoomhinweis hidden">Zum Anzeigen/Bearbeiten des Basisnetzes näher heranzoomen</div>
     <div id="toast" class="toast hidden"></div>

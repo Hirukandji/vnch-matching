@@ -20,6 +20,7 @@ from . import VERSION
 from .basisnetz import Basisnetz, kuerzester_pfad
 from .export import FORMATE, exportieren
 from .matching import PROFILE, Parameter
+from .meldungen import TYPEN, Meldungen, lv95
 from .projekte import ProjektVerwaltung, entpacke_upload, lese_fachnetz, linien_layer, vorschlag_zuordnungen
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -40,6 +41,7 @@ def _basisnetz_pfad() -> Path:
 
 BN = Basisnetz(_basisnetz_pfad(), DATEN / "cache")
 PROJEKTE = ProjektVerwaltung(DATEN / "projekte")
+MELDUNGEN = Meldungen(DATEN / "meldungen")
 UPLOADS: dict[str, dict] = {}
 
 app = FastAPI(title="VNCH Matching-Korrektur")
@@ -66,7 +68,7 @@ def _start():
 def status():
     return dict(version=VERSION, basisnetz=BN.status, bereit=BN.bereit.is_set(), quelle=str(BN.quelle.name),
                 profile=PROFILE, formate={k: v[0] for k, v in FORMATE.items()},
-                parameter=Parameter().__dict__)
+                parameter=Parameter().__dict__, meldung_typen=TYPEN)
 
 
 @app.post("/api/beenden")
@@ -268,6 +270,53 @@ def export(pid: str, background: BackgroundTasks, format: str = "gdb", crs: int 
         raise HTTPException(400, "crs muss 2056 oder 4326 sein")
     try:
         pfad, name = exportieren(pr, BN, format, crs, referenzen)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    background.add_task(shutil.rmtree, pfad.parent, True)
+    return FileResponse(pfad, filename=name)
+
+
+# ------------------------------------------------------------------ Koordinaten
+@app.get("/api/koordinate")
+def koordinate(lon: float, lat: float):
+    e, n = lv95(lon, lat)
+    return dict(e=round(e, 2), n=round(n, 2), lon=round(lon, 7), lat=round(lat, 7))
+
+
+# ------------------------------------------------------------------ Korrekturmeldungen
+@app.get("/api/meldungen")
+def meldungen_liste():
+    return dict(liste=MELDUNGEN.liste, karte=MELDUNGEN.geojson())
+
+
+@app.post("/api/meldungen")
+def meldung_neu(daten: dict):
+    try:
+        return MELDUNGEN.erfassen(daten, PROJEKTE)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+
+
+@app.put("/api/meldungen/{mid}")
+def meldung_aendern(mid: str, daten: dict):
+    try:
+        return MELDUNGEN.aendern(mid, daten)
+    except KeyError:
+        raise HTTPException(404, "Meldung nicht gefunden")
+
+
+@app.delete("/api/meldungen/{mid}")
+def meldung_loeschen(mid: str):
+    MELDUNGEN.loeschen(mid)
+    return dict(ok=True)
+
+
+@app.get("/api/meldungen/export")
+def meldungen_export(background: BackgroundTasks, format: str = "gdb", crs: int = 2056):
+    if crs not in (2056, 4326):
+        raise HTTPException(400, "crs muss 2056 oder 4326 sein")
+    try:
+        pfad, name = MELDUNGEN.exportieren(format, crs, FORMATE)
     except ValueError as ex:
         raise HTTPException(400, str(ex))
     background.add_task(shutil.rmtree, pfad.parent, True)

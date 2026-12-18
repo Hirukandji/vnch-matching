@@ -108,3 +108,22 @@ dialog label.check { flex-direction: row; align-items: center; color: #212529; }
 .fehlerbanner { background: #c92a2a; color: #fff; padding: 6px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 13px; }
 .fehlerbanner.info { background: #e67700; }
 .fehlerbanner button { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
+/* Auswahl + Korrekturmeldungen */
+.strich.sel { background: rgba(73,80,87,.25); height: 8px; box-shadow: 0 0 0 2px #39ff14; }
+.strich.meld { background: #d6336c; height: 4px; }
+button.melden { background: #d6336c; color: #fff; border-color: #d6336c; }
+button.melden:hover { background: #c2255c; }
+button.melden.aktiv { box-shadow: 0 0 0 3px #fcc2d7; }
+.meldpanel { border: 2px solid #d6336c; background: #fff0f6; }
+.badge.meld { background: #d6336c; }
+.werkzeuge { display: flex; gap: 6px; flex-wrap: wrap; }
+.wz.aktiv { background: #d6336c; color: #fff; border-color: #d6336c; }
+#meldPanel label { display: block; font-size: 12px; margin: 8px 0 4px; }
+#meldPanel select { width: 100%; }
+#meldListePanel summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.liste .m .typ { color: #d6336c; font-weight: 600; }
+.liste .m .x { margin-left: auto; color: #c92a2a; font-weight: bold; padding: 0 4px; }
+.kopmenu { font-size: 12px; min-width: 230px; }
+.kopmenu .r { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 3px 0; }
+.kopmenu .r code { font-size: 12px; }
+.kopmenu b { display: block; margin-bottom: 4px; }
