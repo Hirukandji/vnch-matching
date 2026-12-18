@@ -58,6 +58,7 @@ nur die Hintergrundkarte kommt von `wmts.geo.admin.ch`.
    - **✓ Bestätigen** (Taste **B**): automatische Zuordnung ist korrekt, unverändert übernehmen.
    - **Als „kein Match“ bestätigen**: das Objekt hat keine Entsprechung im Basisnetz.
    - **Auto-Match wiederherstellen**: macht eine manuelle Korrektur rückgängig.
+   - **Auswahl aufheben:** neben die Achsen in die Karte klicken (oder **Esc**), danach ein anderes Objekt anklicken.
 5. Alles wird sofort gespeichert (`daten/projekte/`). Sie können die App jederzeit schliessen und später weiterarbeiten.
 6. **Export** (aufklappen) → Format + Koordinatensystem → *Herunterladen*.
 7. **Ansicht:** Legende per Klick auf „Legende“ ein-/ausklappen. Das Seitenpanel links lässt sich am Trennbalken

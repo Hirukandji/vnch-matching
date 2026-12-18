@@ -1,7 +1,7 @@
 /* VNCH Matching-Korrektur – Frontend (MapLibre GL, ohne Build-Schritt) */
 "use strict";
 
-const APP_VERSION = "2026-12-18.3";
+const APP_VERSION = "2026-12-18.4";
 
 // Fehler sichtbar machen statt still zu scheitern
 function zeigeFehler(text, info = false) {
@@ -226,6 +226,8 @@ map.on("click", async (e) => {
   if (ff.length) { waehle(ff[0].properties.fid, false); return; }
   const fm = map.queryRenderedFeatures(e.point, { layers: ["meld-hit", "meld-flaeche"] })[0];
   const fb = map.queryRenderedFeatures(e.point, { layers: ["kand-hit", "bn-hit"] })[0];
+  // Klick neben die Achsen: Auswahl aufheben
+  if (!fb && S.sel != null) abwaehlen();
   if (fm && !fb) { meldungPopup(fm.properties.mid, e.lngLat); return; }
   if (fb) {
     const ei = fb.properties.i ?? fb.id;
@@ -448,7 +450,7 @@ async function naechstes() {
     else toast("Keine offenen Probleme mehr 🎉");
     return;
   }
-  const n = l.find((x) => x.fid > (S.sel ?? 0)) || l[0];
+  const n = l.find((x) => x.fid > (S.sel ?? S.navAb ?? 0)) || l[0];
   waehle(n.fid, true);
 }
 
@@ -496,6 +498,16 @@ function markiereKante(e, zoomen) {
 $("btnNaechstes").addEventListener("click", () => naechstes());
 
 // ------------------------------------------------------------------ Objekt
+function abwaehlen() {
+  if (S.edit) return;
+  S.navAb = S.sel; S.sel = null; S.objekt = null;
+  map.setFilter("fach-sel", ["==", ["get", "fid"], -1]);
+  map.setFilter("fach-sel-rand", ["==", ["get", "fid"], -1]);
+  for (const q of ["kanten", "kand", "hl", "stelle"]) map.getSource(q)?.setData(leerFC());
+  $("objektPanel").classList.add("hidden");
+  document.querySelectorAll("#liste .e.aktiv").forEach((el) => el.classList.remove("aktiv"));
+  navInfo();
+}
 async function waehle(fid, zoomen) {
   if (S.edit && fid !== S.sel) { if (!confirm("Ungespeicherte Änderungen verwerfen?")) return; editBeenden(); }
   S.sel = fid;
@@ -672,6 +684,7 @@ document.addEventListener("keydown", (ev) => {
   else if (k === "b" && !S.edit && S.objekt) $("btnOk").click();
   else if (k === "s" && S.edit) $("btnSpeichern").click();
   else if (k === "escape" && S.edit) { editBeenden(); zeigeObjekt(); }
+  else if (k === "escape" && S.sel != null) abwaehlen();
 });
 
 // ------------------------------------------------------------------ Projekt-Menü
