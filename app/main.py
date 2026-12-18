@@ -69,6 +69,14 @@ def status():
                 parameter=Parameter().__dict__)
 
 
+@app.post("/api/beenden")
+def beenden():
+    """Beendet den Server (wird beim Start einer neueren Version aufgerufen)."""
+    import threading
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return dict(ok=True, version=VERSION)
+
+
 @app.get("/api/basisnetz")
 def basisnetz(bbox: str):
     if not BN.bereit.is_set():

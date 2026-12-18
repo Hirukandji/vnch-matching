@@ -1,7 +1,7 @@
 /* VNCH Matching-Korrektur – Frontend (MapLibre GL, ohne Build-Schritt) */
 "use strict";
 
-const APP_VERSION = "2026-12-17.6";
+const APP_VERSION = "2026-12-18.1";
 
 // Fehler sichtbar machen statt still zu scheitern
 function zeigeFehler(text, info = false) {
@@ -231,7 +231,12 @@ $("chkFach").addEventListener("change", () => {
 async function init() {
   try {
     const st = await api("/api/status");
-    if (st.version && st.version !== APP_VERSION) {
+    if (!st.version || st.version < APP_VERSION) {
+      S.alterServer = true;
+      zeigeFehler(`Es läuft noch ein ALTER App-Server (Version ${st.version || "unbekannt"}, benötigt ${APP_VERSION}). ` +
+        "Bitte alle schwarzen Fenster der App schliessen (bzw. im Task-Manager alle 'python.exe' beenden), " +
+        "dann start_windows.bat neu starten.");
+    } else if (st.version !== APP_VERSION) {
       zeigeFehler(`Der Browser verwendet eine alte Version der App (${APP_VERSION}, Server ${st.version}). Bitte Ctrl+F5 drücken.`, true);
     }
   } catch (e) { /* Status wird unten nochmals geladen */ }
@@ -355,7 +360,10 @@ async function ladeProbleme() {
     S.probFC = await api(`/api/projekte/${S.projekt.id}/probleme`);
     map.getSource("probleme").setData(S.probFC);
   } catch (e) {
-    zeigeFehler("Problemstellen konnten nicht geladen werden: " + e.message);
+    if (S.alterServer) return; // Hinweis auf alten Server wird bereits angezeigt
+    const alt = /not found/i.test(e.message);
+    zeigeFehler("Problemstellen konnten nicht geladen werden: " + e.message +
+      (alt ? " – vermutlich läuft noch ein alter App-Server. Bitte alle App-Fenster bzw. 'python.exe' beenden und neu starten." : ""));
   }
 }
 
