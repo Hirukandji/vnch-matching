@@ -142,9 +142,15 @@
     </section>
   </aside>
 
+  <div id="trenner" class="trenner" title="Ziehen: Breite ändern · Doppelklick: ausblenden">
+    <button id="btnSeiteZu" class="seitebtn" title="Seitenpanel ausblenden">◀</button>
+  </div>
   <div id="karteWrap">
+    <button id="btnSeiteAuf" class="seitebtn auf hidden" title="Seitenpanel einblenden">▶</button>
     <div id="karte"></div>
-    <div class="legende">
+    <div id="legende" class="legende">
+      <div class="legkopf" id="legKopf" title="Legende ein-/ausblenden"><b>Legende</b><span id="legPfeil">▾</span></div>
+      <div id="legInhalt">
       <div><span class="strich ok"></span>ok (sicher)</div>
       <div><span class="punkt unsicher"></span><span class="punkt kein_match"></span>Problemstelle (unsicher / kein Match)</div>
       <div><span class="strich pkante"></span>unsicheres Basisnetz-Segment</div>
@@ -167,6 +173,7 @@
       <label><input type="checkbox" id="chkFach" checked> Fachnetz</label>
       <label><input type="checkbox" id="chkMeld" checked> Korrekturmeldungen</label>
       <div class="hinweis">Rechtsklick: Koordinaten kopieren</div>
+      </div>
     </div>
     <div id="zoomHinweis" class="zoomhinweis hidden">Zum Anzeigen/Bearbeiten des Basisnetzes näher heranzoomen</div>
     <div id="toast" class="toast hidden"></div>

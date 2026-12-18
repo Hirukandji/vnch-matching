@@ -12,7 +12,7 @@ header .projektwahl { display: flex; gap: 8px; flex: 1; }
 header select { min-width: 260px; }
 .bnstatus { font-size: 12px; opacity: .85; }
 main { flex: 1; display: flex; min-height: 0; }
-aside { width: 400px; overflow-y: auto; border-right: 1px solid var(--rand); background: var(--hg); }
+aside { width: 400px; flex: none; overflow-y: auto; border-right: 1px solid var(--rand); background: var(--hg); }
 #karteWrap { flex: 1; position: relative; }
 #karte { position: absolute; inset: 0; }
 .panel { background: #fff; margin: 8px; padding: 10px 12px; border: 1px solid var(--rand); border-radius: 6px; }
@@ -127,3 +127,13 @@ button.melden.aktiv { box-shadow: 0 0 0 3px #fcc2d7; }
 .kopmenu .r { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 3px 0; }
 .kopmenu .r code { font-size: 12px; }
 .kopmenu b { display: block; margin-bottom: 4px; }
+/* Legende ein-/ausblendbar, Seitenpanel verstellbar */
+.legkopf { display: flex; justify-content: space-between; gap: 12px; cursor: pointer; user-select: none; }
+.legende.zu #legInhalt { display: none; }
+#legInhalt { margin-top: 6px; max-height: calc(100vh - 160px); overflow-y: auto; }
+.trenner { width: 6px; flex: none; cursor: col-resize; background: var(--rand); position: relative; }
+.trenner:hover, .trenner.zieht { background: #74c0fc; }
+.seitebtn { position: absolute; top: 50%; transform: translateY(-50%); z-index: 5; padding: 10px 2px; font-size: 11px;
+  border-radius: 0 4px 4px 0; left: 0; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.trenner .seitebtn { left: 6px; }
+body.seite-zu aside, body.seite-zu .trenner { display: none; }

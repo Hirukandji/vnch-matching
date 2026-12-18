@@ -60,9 +60,12 @@ nur die Hintergrundkarte kommt von `wmts.geo.admin.ch`.
    - **Auto-Match wiederherstellen**: macht eine manuelle Korrektur rückgängig.
 5. Alles wird sofort gespeichert (`daten/projekte/`). Sie können die App jederzeit schliessen und später weiterarbeiten.
 6. **Export** (aufklappen) → Format + Koordinatensystem → *Herunterladen*.
-7. **Koordinaten kopieren:** Rechtsklick in die Karte → LV95 (`2683303.89, 1247925.63`) oder WGS84
+7. **Ansicht:** Legende per Klick auf „Legende“ ein-/ausklappen. Das Seitenpanel links lässt sich am Trennbalken
+   breiter/schmaler ziehen und mit ◀ (oder Doppelklick auf den Balken) ausblenden, ▶ blendet es wieder ein.
+   Die Einstellungen bleiben gespeichert.
+8. **Koordinaten kopieren:** Rechtsklick in die Karte → LV95 (`2683303.89, 1247925.63`) oder WGS84
    (`47.3769000, 8.5417000`) mit *Kopieren* in die Zwischenablage übernehmen.
-8. **Korrektur melden** (Basisnetz fehlt / nicht aktuell / ungenau):
+9. **Korrektur melden** (Basisnetz fehlt / nicht aktuell / ungenau):
    1. Oben **⚑ Korrektur melden** klicken.
    2. **Perimeter** zeichnen: Ecken anklicken, **Doppelklick** (oder Klick auf den ersten Punkt) schliesst ihn.
       *Ohne Perimeter weiter* ist auch möglich.

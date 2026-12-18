@@ -1,7 +1,7 @@
 /* VNCH Matching-Korrektur – Frontend (MapLibre GL, ohne Build-Schritt) */
 "use strict";
 
-const APP_VERSION = "2026-12-18.2";
+const APP_VERSION = "2026-12-18.3";
 
 // Fehler sichtbar machen statt still zu scheitern
 function zeigeFehler(text, info = false) {
@@ -1038,3 +1038,40 @@ $("meldSpeichern").addEventListener("click", async () => {
   $("meldBox").open = true;
   toast("Korrekturmeldung gespeichert");
 });
+
+// ------------------------------------------------------------------ Legende / Seitenpanel
+function legendeSetzen(zu) {
+  $("legende").classList.toggle("zu", zu);
+  $("legPfeil").textContent = zu ? "▸" : "▾";
+  localStorage.setItem("vnch_leg_zu", zu ? "1" : "0");
+}
+$("legKopf").addEventListener("click", () => legendeSetzen(!$("legende").classList.contains("zu")));
+legendeSetzen(localStorage.getItem("vnch_leg_zu") === "1");
+
+function seiteSetzen(zu) {
+  document.body.classList.toggle("seite-zu", zu);
+  $("btnSeiteAuf").classList.toggle("hidden", !zu);
+  localStorage.setItem("vnch_seite_zu", zu ? "1" : "0");
+  map.resize();
+}
+function seiteBreite(px) {
+  const b = Math.max(240, Math.min(Math.round(px), Math.round(window.innerWidth * 0.6)));
+  $("seite").style.width = b + "px";
+  localStorage.setItem("vnch_seite_breite", b);
+  map.resize();
+}
+$("btnSeiteZu").addEventListener("click", (e) => { e.stopPropagation(); seiteSetzen(true); });
+$("btnSeiteAuf").addEventListener("click", () => seiteSetzen(false));
+$("trenner").addEventListener("dblclick", () => seiteSetzen(true));
+$("trenner").addEventListener("mousedown", (e) => {
+  if (e.target !== $("trenner")) return;
+  e.preventDefault();
+  const x0 = e.clientX, w0 = $("seite").getBoundingClientRect().width;
+  $("trenner").classList.add("zieht");
+  const bewegen = (ev) => seiteBreite(w0 + ev.clientX - x0);
+  const los = () => { $("trenner").classList.remove("zieht"); document.removeEventListener("mousemove", bewegen); document.removeEventListener("mouseup", los); };
+  document.addEventListener("mousemove", bewegen);
+  document.addEventListener("mouseup", los);
+});
+if (localStorage.getItem("vnch_seite_breite")) seiteBreite(+localStorage.getItem("vnch_seite_breite"));
+seiteSetzen(localStorage.getItem("vnch_seite_zu") === "1");
